@@ -2,7 +2,7 @@
 
 export type Category = 'skincare' | 'makeup'
 
-export type SourceKind = 'official' | 'retailer' | 'database' | 'scientific' | 'community' | 'other' | 'package'
+export type SourceKind = 'official' | 'retailer' | 'database' | 'scientific' | 'community' | 'other' | 'package' | 'pharmacy'
 
 export interface SourceRef {
   url: string
@@ -63,7 +63,7 @@ export interface Research {
   imageSourceUrl?: string | null
   fetchedAt: string
   /** مصدر قائمة المكونات: بحث ويب موثّق، أو معرفة Claude العامة، أو صورة العبوة نفسها */
-  origin?: 'web' | 'knowledge' | 'package'
+  origin?: 'web' | 'knowledge' | 'package' | 'pharmacy'
   knowledgeConfidence?: 'high' | 'medium' | 'low'
   verifyLinks?: { label: string; url: string }[]
 }

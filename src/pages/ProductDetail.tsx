@@ -11,7 +11,9 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Separator, Ske
 import { ConfirmButton, Disclaimer, EmptyState, ErrorState, EvidenceTag, InfoNote, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
 import { IN_CLAUDE } from '@/lib/runtime'
 import { compressForVision } from '@/lib/image'
-import { Camera, ScanText } from 'lucide-react'
+import { Camera, ClipboardPaste, ScanText } from 'lucide-react'
+import { parseInciBlocks } from '@/engine/inciText'
+import { Textarea, Input } from '@/components/ui'
 import { CLASS_INFO, detectActives } from '@/engine/ingredients'
 import { productReliability } from '@/engine/reliability'
 import { detectBase } from '@/engine/makeup'
@@ -200,7 +202,15 @@ export default function ProductDetail() {
         <div className="mt-8">
           <EmptyState icon={<Sparkles />} title="لم يُحلل بعد" text="ابدئي البحث عن المكونات وتحليل المنتج." action={<Button onClick={() => run(product)}>بدء التحليل</Button>} />
           {!product.isDemo && (
-            <div className="mt-4">
+            <div className="mt-4 space-y-4">
+              <PharmacyCard
+                product={product}
+                onDone={async (research) => {
+                  const next = { ...product, research }
+                  await saveProduct(next)
+                  run(next, 'analyze')
+                }}
+              />
               <ReadInciCard
                 product={product}
                 onDone={async (research) => {
@@ -217,7 +227,17 @@ export default function ProductDetail() {
       {r && (
         <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
           <div className="space-y-5">
-            {r.origin !== 'package' && !product.isDemo && (
+            {r.origin !== 'package' && r.origin !== 'pharmacy' && !product.isDemo && (
+              <PharmacyCard
+                product={product}
+                onDone={async (research) => {
+                  const next = { ...product, research, analysis: undefined }
+                  await saveProduct(next)
+                  run(next, 'analyze')
+                }}
+              />
+            )}
+            {r.origin !== 'package' && r.origin !== 'pharmacy' && !product.isDemo && (
               <ReadInciCard
                 product={product}
                 onDone={async (research) => {
@@ -287,7 +307,7 @@ export default function ProductDetail() {
                 {r.concentrations.length > 0 && (
                   <div className="mt-4 flex flex-wrap gap-2">
                     {r.concentrations.map((c, i) => (
-                      <a key={i} href={c.sourceUrl} target="_blank" rel="noreferrer"><Badge tone="champagne">{c.ingredient} <span className="latin">{c.value}</span></Badge></a>
+                      <a key={i} href={c.sourceUrl || undefined} target="_blank" rel="noreferrer"><Badge tone="champagne">{c.ingredient} <span className="latin">{c.value}</span></Badge></a>
                     ))}
                   </div>
                 )}
@@ -324,7 +344,11 @@ export default function ProductDetail() {
                 {r.directions ? (
                   <>
                     <p className="text-[14.5px] leading-7">{r.directions.text}</p>
-                    <a href={r.directions.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-burgundy">المصدر <ExternalLink className="h-3 w-3" /></a>
+                    {r.directions.sourceUrl ? (
+                      <a href={r.directions.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-burgundy">المصدر <ExternalLink className="h-3 w-3" /></a>
+                    ) : (
+                      <p className="mt-2 text-xs text-ink-muted">{r.origin === 'package' ? 'من صورة العبوة' : r.origin === 'pharmacy' ? 'من بيانات المنتج' : 'من معرفة Claude العامة — تأكدي من العبوة'}</p>
+                    )}
                   </>
                 ) : (
                   <p className="text-sm text-ink-muted">لم نعثر على طريقة استخدام منشورة. اتبعي التعليمات المطبوعة على العبوة.</p>
@@ -470,7 +494,9 @@ function IngredientsTable({ product }: { product: Product }) {
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
           <CardTitle>جدول المكونات (INCI)</CardTitle>
-          {r.origin === 'package' ? (
+          {r.origin === 'pharmacy' ? (
+            <Badge tone="ok"><Check /> من صيدلية معتمدة</Badge>
+          ) : r.origin === 'package' ? (
             <Badge tone="ok"><Check /> من صورة العبوة</Badge>
           ) : r.origin === 'knowledge' ? (
             <Badge tone="warn">من معرفة Claude · غير متحقق مباشرة</Badge>
@@ -513,7 +539,7 @@ function IngredientsTable({ product }: { product: Product }) {
             {showAll ? 'عرض أقل' : `عرض كل المكونات (${r.inci.length})`}
           </Button>
         )}
-        {r.inciSourceUrl && (
+        {r.inciSourceUrl?.startsWith('https://') && (
           <a href={r.inciSourceUrl} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1 text-xs text-burgundy">
             مصدر القائمة <ExternalLink className="h-3 w-3" />
           </a>
@@ -584,6 +610,95 @@ function ReadInciCard({ product, onDone }: { product: Product; onDone: (r: NonNu
       </Button>
       <input ref={ref} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => handle(e.target.files)} />
       {err && <div className="mt-3"><ErrorState message={err.message} code={err.code} /></div>}
+    </Card>
+  )
+}
+
+const PHARMACIES = [
+  { key: 'nahdi', name: 'النهدي', domain: 'nahdionline.com' },
+  { key: 'dawaa', name: 'الدواء', domain: 'al-dawaa.com' },
+  { key: 'habib', name: 'صيدلية الحبيب', domain: '' },
+] as const
+
+/** قائمة المكونات من صيدلية معتمدة (النهدي، الدواء، الحبيب): تفتحين صفحة المنتج وتلصقين القائمة */
+function PharmacyCard({ product, onDone }: { product: Product; onDone: (r: NonNullable<Product['research']>) => void }) {
+  const [open, setOpen] = useState(false)
+  const [ph, setPh] = useState<(typeof PHARMACIES)[number]['key']>('nahdi')
+  const [link, setLink] = useState('')
+  const [text, setText] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const q = encodeURIComponent(`${product.brand} ${product.name}`.trim())
+  const searchUrl = (d: (typeof PHARMACIES)[number]) =>
+    d.domain ? `https://www.google.com/search?q=site:${d.domain}+${q}` : `https://www.google.com/search?q=${encodeURIComponent('صيدلية الحبيب')}+${q}`
+
+  const save = () => {
+    setErr(null)
+    const raw = text.trim()
+    const blocks = parseInciBlocks(/ingredients?|inci|المكونات|مكونات/i.test(raw) ? raw : `Ingredients: ${raw}`)
+    const inci = blocks[0]
+    if (!inci || inci.length < 5) {
+      setErr('لم نتعرف على قائمة مكونات في النص. انسخي القائمة كاملة كما تظهر في صفحة الصيدلية (يفضل القائمة الإنجليزية INCI).')
+      return
+    }
+    const meta = PHARMACIES.find((x) => x.key === ph)!
+    const url = /^https:\/\//.test(link.trim()) ? link.trim() : ''
+    const now = new Date().toISOString()
+    const arabicOnly = inci.every((x) => !/[a-z]/i.test(x))
+    onDone({
+      inci,
+      inciSourceUrl: url || null,
+      inciVerified: true,
+      versions: [],
+      concentrations: [],
+      directions: product.research?.directions ?? null,
+      ph: null,
+      size: null,
+      claims: [],
+      sources: [{ url, title: `${meta.name} — قائمة المكونات`, domain: url ? new URL(url).hostname.replace(/^www\./, '') : meta.name, kind: 'pharmacy', accessedAt: now }],
+      notes: [
+        `قائمة المكونات منقولة من ${meta.name}.`,
+        ...(arabicOnly ? ['القائمة باللغة العربية؛ اكتشاف المواد الفعالة يعمل بأسماء INCI الإنجليزية، فقد لا تظهر بعض التنبيهات.'] : []),
+      ],
+      verification: { checked: inci.length, removed: [] },
+      fetchedAt: now,
+      origin: 'pharmacy',
+      imageUrl: product.research?.imageUrl,
+      imageSourceUrl: product.research?.imageSourceUrl,
+    })
+  }
+
+  return (
+    <Card className="border-rose-muted/30 p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-rose-50 text-burgundy"><ClipboardPaste className="h-5 w-5" /></span>
+        <div className="flex-1">
+          <p className="font-semibold text-ink">قائمة المكونات من صيدلية معتمدة</p>
+          <p className="mt-1 text-[13px] leading-6 text-ink-soft">افتحي صفحة المنتج في النهدي أو الدواء أو صيدلية الحبيب، انسخي قائمة المكونات والصقيها هنا.</p>
+        </div>
+      </div>
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        {PHARMACIES.map((d) => (
+          <a key={d.key} href={searchUrl(d)} target="_blank" rel="noreferrer" onClick={() => { setPh(d.key); setOpen(true) }}
+            className="flex h-11 items-center justify-center gap-1 rounded-2xl border hairline bg-white text-[13px] font-medium text-burgundy hover:border-rose-muted">
+            {d.name} <ExternalLink className="h-3 w-3" />
+          </a>
+        ))}
+      </div>
+      {!open ? (
+        <Button variant="soft" className="mt-3 w-full" onClick={() => setOpen(true)}><ClipboardPaste /> لصق قائمة المكونات</Button>
+      ) : (
+        <div className="mt-4 space-y-3">
+          <div className="flex gap-1.5">
+            {PHARMACIES.map((d) => (
+              <button key={d.key} onClick={() => setPh(d.key)} className={cn('h-9 flex-1 rounded-full text-xs transition', ph === d.key ? 'bg-burgundy text-white' : 'border hairline bg-white text-ink-soft')}>{d.name}</button>
+            ))}
+          </div>
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} dir="auto" placeholder="Aqua, Glycerin, Niacinamide, ..." className="latin text-start" />
+          <Input value={link} onChange={(e) => setLink(e.target.value)} dir="ltr" placeholder="رابط صفحة المنتج (اختياري)" />
+          {err && <p className="text-[13px] leading-6 text-sep">{err}</p>}
+          <Button className="w-full" disabled={text.trim().length < 20} onClick={save}><Check /> اعتماد القائمة وتحليل المنتج</Button>
+        </div>
+      )}
     </Card>
   )
 }

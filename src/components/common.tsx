@@ -84,6 +84,7 @@ const KIND_LABEL: Record<SourceRef['kind'], string> = {
   community: 'مجتمعي',
   other: 'مصدر آخر',
   package: 'العبوة',
+  pharmacy: 'صيدلية معتمدة',
 }
 export function SourceList({ sources }: { sources: SourceRef[] }) {
   if (!sources.length) return <p className="text-sm text-ink-muted">لا توجد مصادر.</p>
@@ -101,7 +102,7 @@ export function SourceList({ sources }: { sources: SourceRef[] }) {
             </div>
           ) : (
           <a href={s.url} target="_blank" rel="noreferrer" className="group flex items-start gap-3 rounded-2xl border hairline bg-white p-3 transition hover:border-rose-muted/50">
-            <Badge tone={s.kind === 'official' ? 'rose' : s.kind === 'database' ? 'champagne' : 'neutral'} className="mt-0.5 shrink-0">
+            <Badge tone={s.kind === 'official' || s.kind === 'pharmacy' ? 'rose' : s.kind === 'database' ? 'champagne' : 'neutral'} className="mt-0.5 shrink-0">
               {KIND_LABEL[s.kind]}
             </Badge>
             <span className="min-w-0 flex-1">

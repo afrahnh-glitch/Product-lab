@@ -66,6 +66,10 @@ export async function tavilyExtract(urls: string[], includeImages = false, timeo
   )
 }
 
+/** صيدليات سعودية تعتمدها المستخدمة كمصادر موثوقة لقوائم المكونات */
+export const PHARMACIES = ['nahdionline.com', 'al-dawaa.com']
+export const PHARMACY_NAMES: Record<string, string> = { 'nahdionline.com': 'صيدلية النهدي', 'al-dawaa.com': 'صيدليات الدواء' }
+
 export const INGREDIENT_DBS = ['incidecoder.com', 'skinsort.com', 'cosdna.com', 'incibeauty.com', 'skincarisma.com']
 export const RETAILERS = ['sephora.com', 'ulta.com', 'boots.com', 'lookfantastic.com', 'cultbeauty.co.uk', 'yesstyle.com', 'stylevana.com', 'faces.sa', 'niceonesa.com', 'nahdionline.com', 'iherb.com', 'amazon.com', 'amazon.sa']
 export const SCIENTIFIC = ['ncbi.nlm.nih.gov', 'pubmed.ncbi.nlm.nih.gov', 'aad.org', 'dermnetnz.org', 'ec.europa.eu', 'fda.gov', 'cosmeticsinfo.org', 'cir-safety.org']

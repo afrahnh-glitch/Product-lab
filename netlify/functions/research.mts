@@ -8,7 +8,7 @@
 import type { Config } from '@netlify/functions'
 import { ApiError, domainOf, handle, readJson } from '../lib/http'
 import { geminiJson, hasGemini } from '../lib/gemini'
-import { INGREDIENT_DBS, RETAILERS, SCIENTIFIC, tavilyExtract, tavilySearch, type TavilyResult } from '../lib/tavily'
+import { INGREDIENT_DBS, PHARMACIES, RETAILERS, SCIENTIFIC, tavilyExtract, tavilySearch, type TavilyResult } from '../lib/tavily'
 import { cleanIngredient, jaccard, looksOfficial, valueInSource, verifyList } from '../lib/verify'
 import { focusText, headingMatch, parseInciBlocks } from '../lib/inci'
 import type { Research, SourceKind, SourceRef } from '../../src/lib/types'
@@ -49,6 +49,7 @@ const SYSTEM = `أنت محللة بيانات مكونات مستحضرات ا�
 أعيدي JSON فقط بالمفاتيح: sources, inciLists, directions, concentrations, ph, size, claims, versionsNote, image.`
 
 function kindOf(domain: string, official: boolean): SourceKind {
+  if (PHARMACIES.some((d) => domain.endsWith(d))) return 'pharmacy'
   if (official) return 'official'
   if (INGREDIENT_DBS.some((d) => domain.endsWith(d))) return 'database'
   if (SCIENTIFIC.some((d) => domain.endsWith(d))) return 'scientific'
@@ -56,7 +57,8 @@ function kindOf(domain: string, official: boolean): SourceKind {
   if (/reddit|quora|youtube|tiktok|instagram|pinterest|facebook/.test(domain)) return 'community'
   return 'other'
 }
-const RANK: Record<SourceKind, number> = { official: 0, database: 1, retailer: 2, scientific: 3, other: 4, community: 5 }
+// الصيدليات المعتمدة (النهدي، الدواء) في المقدمة، ثم الموقع الرسمي
+const RANK: Record<SourceKind, number> = { pharmacy: 0, package: 0, official: 1, database: 2, retailer: 3, scientific: 4, other: 5, community: 6 }
 const imgUrl = (im: string | { url: string }) => (typeof im === 'string' ? im : im?.url)
 /** Tavily قد يعيد الصور مصفوفة أو كائناً أو لا شيء — نطبعها دائماً إلى مصفوفة روابط */
 const imgList = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => imgUrl(x as string)).filter((x): x is string => typeof x === 'string') : [])
@@ -71,14 +73,19 @@ export default handle(async (req) => {
   const full = `${brand} ${name}`.trim()
 
   // 1) بحثان متوازيان مع محتوى الصفحات
-  const [general, dbs] = await Promise.allSettled([
+  const [pharm, general, dbs] = await Promise.allSettled([
+    tavilySearch({ query: `${full} ingredients مكونات`, depth: 'advanced', maxResults: 4, includeDomains: PHARMACIES, includeImages: true, includeRaw: 'markdown', timeoutMs: 11_000 }),
     tavilySearch({ query: `${full} ingredients`, depth: 'advanced', maxResults: 7, includeImages: true, includeRaw: 'markdown', timeoutMs: 11_000 }),
     tavilySearch({ query: `${full} ingredients`, depth: 'basic', maxResults: 4, includeDomains: INGREDIENT_DBS, includeRaw: 'markdown', timeoutMs: 9_000 }),
   ])
-  if (general.status === 'rejected' && dbs.status === 'rejected') throw general.reason
+  if (pharm.status === 'rejected' && general.status === 'rejected' && dbs.status === 'rejected') throw general.reason
 
   const pool = new Map<string, TavilyResult>()
-  for (const r of [...(general.status === 'fulfilled' ? general.value.results : []), ...(dbs.status === 'fulfilled' ? dbs.value.results : [])])
+  for (const r of [
+    ...(pharm.status === 'fulfilled' ? pharm.value.results : []),
+    ...(general.status === 'fulfilled' ? general.value.results : []),
+    ...(dbs.status === 'fulfilled' ? dbs.value.results : []),
+  ])
     if (!pool.has(r.url)) pool.set(r.url, r)
   if (!pool.size) return emptyResearch(['لم تُعد خدمة البحث أي نتائج لهذا المنتج.'])
 
@@ -89,8 +96,8 @@ export default handle(async (req) => {
       return { r, d, text, kind: kindOf(d, looksOfficial(d, brand)), match: headingMatch(brand, name, r.title, r.url, text) }
     })
     .filter((x) => x.kind !== 'community')
-    .sort((a, b) => b.match - a.match || RANK[a.kind] - RANK[b.kind] || (b.r.score ?? 0) - (a.r.score ?? 0))
-    .slice(0, 6)
+    .sort((a, b) => Number(b.match >= 0.6) - Number(a.match >= 0.6) || RANK[a.kind] - RANK[b.kind] || b.match - a.match || (b.r.score ?? 0) - (a.r.score ?? 0))
+    .slice(0, 7)
 
   // صفحات بلا محتوى كامل: استخراج سريع إن سمح الوقت
   const thin = ranked.filter((x) => x.text.length < 800).slice(0, 3)
