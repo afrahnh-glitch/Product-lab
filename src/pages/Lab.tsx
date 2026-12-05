@@ -33,7 +33,8 @@ export function summarize(pairs: PairResult[], byId: (id: string) => Product | u
 export default function Lab() {
   const [params, setParams] = useSearchParams()
   const mode = params.get('mode') === 'makeup' ? 'makeup' : 'skincare'
-  const { products, labIds, toggleLab, setLabIds, saveReport, health } = useLab()
+  const { products, labIds, toggleLab, setLabIds, saveReport, saveProduct, health } = useLab()
+  const [refetch, setRefetch] = useState<{ busy: boolean; done: number; total: number; failed: string[] }>({ busy: false, done: 0, total: 0, failed: [] })
   const selected = labIds.map((id) => products.find((p) => p.id === id)).filter(Boolean) as Product[]
   const [results, setResults] = useState<PairResult[] | null>(null)
   const [ai, setAi] = useState<{ loading: boolean; error: ClientError | null }>({ loading: false, error: null })
@@ -73,6 +74,24 @@ export default function Lab() {
     } catch (e) {
       setAi({ loading: false, error: e as ClientError })
     }
+  }
+
+  const missing = selected.filter((p) => !p.research?.inci?.length && !p.isDemo)
+  const fetchMissing = async () => {
+    setResults(null)
+    setRefetch({ busy: true, done: 0, total: missing.length, failed: [] })
+    const failed: string[] = []
+    for (const p of missing) {
+      try {
+        const research = await api.research({ brand: p.brand, name: p.name, productType: p.productType, declaredConcentration: p.declaredConcentration })
+        await saveProduct({ ...p, research, imageUrl: p.imageUrl || research.imageUrl || null })
+        if (!research.inci?.length) failed.push(p.name)
+      } catch {
+        failed.push(p.name)
+      }
+      setRefetch((r) => ({ ...r, done: r.done + 1 }))
+    }
+    setRefetch((r) => ({ ...r, busy: false, failed }))
   }
 
   const save = async () => {
@@ -158,7 +177,22 @@ export default function Lab() {
           </div>
         )}
 
-        <Button className="mt-4 w-full" size="lg" disabled={selected.length < 2} onClick={run}>
+        {missing.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-unk-bg/70 p-3.5">
+            <p className="text-[13px] leading-6 text-ink-soft">
+              {missing.length === 1 ? 'منتج واحد' : `${missing.length} منتجات`} بلا قائمة مكونات بعد، لذلك ستظهر نتيجته «معلومات غير كافية».
+            </p>
+            <Button variant="secondary" size="sm" className="mt-2" disabled={refetch.busy || (health.checked && !health.tavily)} onClick={fetchMissing}>
+              {refetch.busy ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              {refetch.busy ? `جارٍ البحث عن المكونات ${refetch.done}/${refetch.total}` : 'ابحثي عن مكوناتها الآن'}
+            </Button>
+            {!refetch.busy && refetch.failed.length > 0 && (
+              <p className="mt-2 text-xs leading-5 text-sep">لم نجد قائمة موثقة لـ: <span className="latin">{refetch.failed.join('، ')}</span>. افتحي صفحة المنتج وصححي الاسم كما هو على العبوة، أو صوّري ظهر العبوة.</p>
+            )}
+          </div>
+        )}
+
+        <Button className="mt-4 w-full" size="lg" disabled={selected.length < 2 || refetch.busy} onClick={run}>
           <FlaskConical /> {selected.length < 2 ? 'اختاري منتجين على الأقل' : `ابدئي اختبار التوافق (${allPairs(selected).length} ${allPairs(selected).length === 1 ? 'مقارنة' : 'مقارنات'})`}
         </Button>
       </Card>

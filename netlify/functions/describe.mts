@@ -31,7 +31,8 @@ export default handle(async (req) => {
     body.mode === 'description'
       ? `${text} skincare makeup product`
       : `${text} product`
-  const search = await tavilySearch({ query, depth: 'advanced', maxResults: 8, includeImages: true })
+  const t0 = Date.now()
+  const search = await tavilySearch({ query, depth: 'advanced', maxResults: 8, includeImages: true, timeoutMs: 10_000 })
   const results = search.results ?? []
   if (!results.length) return { candidates: [], note: 'لم يُعثر على نتائج مطابقة.' }
 
@@ -46,7 +47,7 @@ export default handle(async (req) => {
 
   const { data } = await geminiJson<{ candidates: (Partial<Candidate> & { sourceId?: number })[]; note?: string }>(SYSTEM, [
     { text: `${body.mode === 'description' ? 'وصف المستخدمة' : 'ما كتبته المستخدمة'}: «${text}»\n\nنتائج البحث:\n${block}` },
-  ])
+  ], { tier: 'fast', timeoutMs: 24_000 - (Date.now() - t0) })
 
   const candidates: Candidate[] = []
   for (const c of data.candidates ?? []) {

@@ -40,7 +40,8 @@ export async function tavilySearch(opts: {
   maxResults?: number
   includeDomains?: string[]
   includeImages?: boolean
-  includeRaw?: boolean
+  includeRaw?: boolean | 'markdown' | 'text'
+  timeoutMs?: number
 }) {
   return post<{ results: TavilyResult[]; images?: (string | { url: string; description?: string })[] }>(
     'search',
@@ -52,16 +53,16 @@ export async function tavilySearch(opts: {
       include_images: opts.includeImages ?? false,
       include_raw_content: opts.includeRaw ?? false,
     },
-    20_000,
+    opts.timeoutMs ?? 12_000,
   )
 }
 
-export async function tavilyExtract(urls: string[], includeImages = false) {
+export async function tavilyExtract(urls: string[], includeImages = false, timeoutMs = 10_000) {
   if (!urls.length) return { results: [] as { url: string; raw_content: string; images?: string[] }[], failed_results: [] }
   return post<{ results: { url: string; raw_content: string; images?: string[] }[]; failed_results: unknown[] }>(
     'extract',
     { urls: urls.slice(0, 5), include_images: includeImages, extract_depth: 'basic' },
-    25_000,
+    timeoutMs,
   )
 }
 

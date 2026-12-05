@@ -39,6 +39,8 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
   }
   if (!res.ok) {
     const err = (body as { error?: { code: string; message: string; retryable?: boolean } })?.error
+    if (!err && (res.status === 502 || res.status === 504))
+      throw new ClientError('TIMEOUT', 'استغرق البحث وقتاً أطول من المسموح. حاولي مرة أخرى — النتائج غالباً تكون أسرع في المحاولة الثانية.', res.status, true)
     if (!err && res.status === 404) throw new ClientError('NO_BACKEND', 'الخدمات الخلفية غير متاحة في هذه النسخة.', 404)
     throw new ClientError(err?.code ?? 'HTTP_' + res.status, err?.message ?? 'حدث خطأ غير متوقع.', res.status, err?.retryable ?? res.status >= 500)
   }

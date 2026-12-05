@@ -65,7 +65,7 @@ ${activeText}
 ادعاءات الشركة المنشورة:
 ${b.research.claims?.map((c) => `- ${c.text}`).join('\n') || 'لا يوجد'}`
 
-  const { data, model } = await geminiJson<Omit<Analysis, 'generatedAt' | 'model'>>(SYSTEM, [{ text: prompt }])
+  const { data, model } = await geminiJson<Omit<Analysis, 'generatedAt' | 'model'>>(SYSTEM, [{ text: prompt }], { tier: 'smart', timeoutMs: 25_000 })
 
   // حماية: احذفي أي مادة فعالة غير موجودة في INCI
   const hay = inci.map(squash)

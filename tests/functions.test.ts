@@ -69,3 +69,34 @@ assert.equal(m.status, 503)
 assert.equal(m.body.error.code, 'MISSING_GEMINI_KEY')
 console.log('✓ missing key returns clear error')
 console.log('\nall function tests passed')
+
+// ---- parser fallback: Gemini fails, INCI still extracted from page text ----
+process.env.GEMINI_API_KEY = 'test'
+const { parseInciBlocks, headingMatch } = await import('../netlify/lib/inci')
+const CERAVE_MD = `# Moisturizing Cream | CeraVe
+[Skincare](/skincare) [Body](/body) ${'Menu item, '.repeat(400)}
+## Ingredients
+AQUA/WATER, GLYCERIN, CETEARYL ALCOHOL, CAPRYLIC/CAPRIC TRIGLYCERIDE, CETYL ALCOHOL, CETEARETH-20, PETROLATUM, POTASSIUM PHOSPHATE, CERAMIDE NP, CERAMIDE AP, CERAMIDE EOP, CARBOMER, DIMETHICONE, BEHENTRIMONIUM METHOSULFATE, SODIUM LAUROYL LACTYLATE, SODIUM HYALURONATE, CHOLESTEROL, PHENOXYETHANOL, DISODIUM EDTA, DIPOTASSIUM PHOSPHATE, TOCOPHEROL, PHYTOSPHINGOSINE, XANTHAN GUM, ETHYLHEXYLGLYCERIN.
+Ingredient lists are subject to change.
+## How to use
+Apply liberally as often as needed.`
+const blocks = parseInciBlocks(CERAVE_MD)
+assert.equal(blocks[0][0], 'AQUA/WATER')
+assert.equal(blocks[0].at(-1), 'ETHYLHEXYLGLYCERIN')
+assert.equal(blocks[0].length, 24)
+assert.ok(headingMatch('CeraVe', 'Moisturising Cream', 'Moisturizing Cream | CeraVe', 'https://www.cerave.com/skincare/moisturizers/moisturizing-cream', CERAVE_MD) >= 0.99, 'UK/US spelling matches')
+console.log('✓ deterministic INCI parser + spelling-tolerant matching')
+
+globalThis.fetch = (async (url: string | URL) => {
+  const u = String(url)
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  if (u.includes('api.tavily.com/search')) return ok({ results: [{ title: 'Moisturizing Cream | CeraVe', url: 'https://www.cerave.com/skincare/moisturizers/moisturizing-cream', content: 'x', raw_content: CERAVE_MD, score: 0.9 }] })
+  if (u.includes('generativelanguage')) return new Response('{"error":{"message":"overloaded"}}', { status: 503 })
+  throw new Error('unexpected ' + u)
+}) as typeof fetch
+const fb = await call('research', { brand: 'CeraVe', name: 'Moisturising Cream' })
+assert.equal(fb.status, 200, JSON.stringify(fb.body))
+assert.equal(fb.body.inci.length, 24)
+assert.equal(fb.body.sources[0].kind, 'official')
+assert.ok(fb.body.notes.some((n: string) => n.includes('الاستخراج المباشر')))
+console.log('✓ research falls back to parser when Gemini fails')

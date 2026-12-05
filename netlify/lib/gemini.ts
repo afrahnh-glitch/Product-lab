@@ -3,14 +3,18 @@ import { ApiError, env } from './http'
 
 type Part = { text: string } | { inline_data: { mime_type: string; data: string } }
 
-const DEFAULT_MODEL = 'gemini-3.8-flash'
-const FALLBACK_MODEL = 'gemini-flash-latest'
+// نموذج دقيق للرؤية والتحليل، ونموذج سريع لمهام الاستخراج — كلاهما قابل للتغيير من متغيرات البيئة
+const TIERS = {
+  smart: () => [env('GEMINI_MODEL'), 'gemini-3.8-flash', 'gemini-flash-latest'],
+  fast: () => [env('GEMINI_MODEL_FAST'), 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-flash-latest'],
+}
+export type Tier = keyof typeof TIERS
 
 export function hasGemini() {
   return !!env('GEMINI_API_KEY')
 }
 
-async function call(model: string, key: string, system: string, parts: Part[]) {
+async function call(model: string, key: string, system: string, parts: Part[], timeoutMs: number) {
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -19,19 +23,31 @@ async function call(model: string, key: string, system: string, parts: Part[]) {
       contents: [{ role: 'user', parts }],
       generationConfig: { responseMimeType: 'application/json' },
     }),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   return res
 }
 
-export async function geminiJson<T>(system: string, parts: Part[]): Promise<{ data: T; model: string }> {
+export async function geminiJson<T>(
+  system: string,
+  parts: Part[],
+  opts: { tier?: Tier; timeoutMs?: number } = {},
+): Promise<{ data: T; model: string }> {
   const key = env('GEMINI_API_KEY')
   if (!key) throw new ApiError(503, 'MISSING_GEMINI_KEY', 'مفتاح Gemini API غير مُعدّ على الخادم بعد.')
-  let model = env('GEMINI_MODEL') || DEFAULT_MODEL
-  let res = await call(model, key, system, parts)
-  if (res.status === 404 && model !== FALLBACK_MODEL) {
-    model = FALLBACK_MODEL
-    res = await call(model, key, system, parts)
+  const deadline = Date.now() + (opts.timeoutMs ?? 24_000)
+  const models = [...new Set(TIERS[opts.tier ?? 'smart']().filter(Boolean) as string[])]
+  let model = models[0]
+  let res = await call(model, key, system, parts, Math.max(3000, deadline - Date.now()))
+  // نموذج غير متاح لهذا المفتاح → جرّب التالي
+  for (let i = 1; i < models.length && (res.status === 404 || res.status === 400) && deadline - Date.now() > 4000; i++) {
+    const t = await res.text()
+    if (res.status === 400 && !/model|not found|not supported/i.test(t)) {
+      res = new Response(t, { status: 400 })
+      break
+    }
+    model = models[i]
+    res = await call(model, key, system, parts, Math.max(3000, deadline - Date.now()))
   }
   if (res.status === 429) throw new ApiError(429, 'GEMINI_RATE_LIMIT', 'تم تجاوز حد الطلبات لخدمة Gemini مؤقتاً. حاولي بعد قليل.', true)
   if (res.status === 400 || res.status === 403) {

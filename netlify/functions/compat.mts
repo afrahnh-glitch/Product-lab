@@ -86,7 +86,7 @@ export default handle(async (req) => {
 
   const { data } = await geminiJson<Out>(b.mode === 'makeup' ? SYSTEM_MAKEUP : SYSTEM_SKIN, [
     { text: `المنتجات:\n${productBlock}\n\nالأزواج:\n${pairBlock}` },
-  ])
+  ], { tier: 'smart', timeoutMs: 25_000 })
 
   const out = (data.pairs ?? []).map((n) => {
     const pair = evalPairs.find((p) => (p.aId === n.aId && p.bId === n.bId) || (p.aId === n.bId && p.bId === n.aId))

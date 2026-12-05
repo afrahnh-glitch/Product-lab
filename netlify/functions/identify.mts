@@ -34,7 +34,7 @@ export default handle(async (req) => {
     ...images.map(imagePart),
     { text: `عدد الصور: ${images.length} (قد تكون للعبوة نفسها من زوايا مختلفة).${body.hint ? ` ملاحظة من المستخدمة: ${body.hint}` : ''}` },
   ]
-  const { data } = await geminiJson<IdentifyResult & { candidates: Partial<Candidate>[] }>(SYSTEM, parts)
+  const { data } = await geminiJson<IdentifyResult & { candidates: Partial<Candidate>[] }>(SYSTEM, parts, { tier: 'smart', timeoutMs: 25_000 })
 
   const candidates: Candidate[] = (data.candidates ?? [])
     .filter((c) => c && (c.brand || c.name))
