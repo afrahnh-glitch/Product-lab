@@ -1,0 +1,11 @@
+{
+  "name": "PRODUCT LAB — مختبر الجمال الذكي",
+  "short_name": "PRODUCT LAB",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F1ED",
+  "theme_color": "#F8F1ED",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }]
+}

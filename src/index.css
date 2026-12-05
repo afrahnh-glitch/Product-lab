@@ -1,0 +1,41 @@
+@import '@fontsource/ibm-plex-sans-arabic/300.css';
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/500.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
+@import '@fontsource/ibm-plex-sans-arabic/700.css';
+@import '@fontsource/cormorant-garamond/500.css';
+@import '@fontsource/cormorant-garamond/600.css';
+@import '@fontsource/cormorant-garamond/500-italic.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+  body {
+    @apply bg-ivory-50 text-ink font-sans antialiased;
+    font-feature-settings: 'kern';
+    -webkit-tap-highlight-color: transparent;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  ::selection { background: #E8CFCB; color: #4A2734; }
+  h1, h2, h3 { @apply text-burgundy-700; letter-spacing: -0.01em; }
+  input, textarea, select, button { font: inherit; }
+  /* منع تكبير الحقول تلقائياً في iOS */
+  input, textarea, select { font-size: 16px; }
+}
+
+@layer components {
+  .eyebrow { @apply text-[11px] font-medium uppercase tracking-[0.22em] text-champagne; }
+  .latin { direction: ltr; unicode-bidi: isolate; }
+  .hairline { @apply border-[#EADBD6]; }
+  .skeleton {
+    background: linear-gradient(90deg, #F4E9E5 25%, #FBF5F2 37%, #F4E9E5 63%);
+    background-size: 400% 100%;
+    @apply animate-shimmer rounded-xl;
+  }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+  .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 5.5rem); }
+}

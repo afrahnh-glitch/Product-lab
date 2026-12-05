@@ -1,0 +1,507 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import {
+  AlertTriangle, BookmarkPlus, Check, CheckCircle2, ChevronLeft, Circle, ExternalLink, FlaskConical, Layers, Loader2, RefreshCw, ShieldAlert, Sparkles, Trash2, UserRound, Users,
+} from 'lucide-react'
+import { useLab } from '@/hooks/useLab'
+import { api, ClientError } from '@/lib/api'
+import type { Product, Report } from '@/lib/types'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Separator, Skeleton } from '@/components/ui'
+import { Disclaimer, EmptyState, ErrorState, EvidenceTag, InfoNote, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
+import { CLASS_INFO, detectActives } from '@/engine/ingredients'
+import { productReliability } from '@/engine/reliability'
+import { detectBase } from '@/engine/makeup'
+import { uid } from '@/lib/storage'
+import { cn, formatDate } from '@/lib/utils'
+
+type Stage = 'idle' | 'research' | 'analyze' | 'done' | 'error'
+
+export default function ProductDetail() {
+  const { id } = useParams()
+  const [params, setParams] = useSearchParams()
+  const nav = useNavigate()
+  const { products, loading, saveProduct, removeProduct, labIds, toggleLab, saveReport, health } = useLab()
+  const product = products.find((p) => p.id === id)
+  const [stage, setStage] = useState<Stage>('idle')
+  const [error, setError] = useState<{ step: 'research' | 'analyze'; err: ClientError } | null>(null)
+  const [savedReport, setSavedReport] = useState<string | null>(null)
+  const started = useRef(false)
+
+  const run = useCallback(
+    async (p: Product, from: 'research' | 'analyze' = 'research') => {
+      setError(null)
+      let cur = p
+      try {
+        if (from === 'research') {
+          setStage('research')
+          const research = await api.research({ brand: p.brand, name: p.name, productType: p.productType, declaredConcentration: p.declaredConcentration })
+          cur = { ...cur, research, imageUrl: cur.imageUrl || research.imageUrl || null, imageSource: cur.imageSource || (research.imageSourceUrl ? new URL(research.imageSourceUrl).hostname : null) }
+          await saveProduct(cur)
+        }
+      } catch (e) {
+        setError({ step: 'research', err: e as ClientError })
+        setStage('error')
+        return
+      }
+      if (!cur.research?.inci?.length) {
+        setStage('done')
+        return
+      }
+      try {
+        setStage('analyze')
+        const analysis = await api.analyze(cur)
+        cur = { ...cur, analysis }
+        await saveProduct(cur)
+        setStage('done')
+      } catch (e) {
+        setError({ step: 'analyze', err: e as ClientError })
+        setStage('error')
+      }
+    },
+    [saveProduct],
+  )
+
+  useEffect(() => {
+    if (!product || started.current) return
+    if (params.get('run') === '1' && !product.isDemo) {
+      started.current = true
+      params.delete('run')
+      setParams(params, { replace: true })
+      run(product)
+    }
+  }, [product, params, setParams, run])
+
+  if (loading && !product)
+    return (
+      <div className="container max-w-4xl pt-8">
+        <Skeleton className="h-72" />
+      </div>
+    )
+  if (!product)
+    return (
+      <div className="container max-w-xl pt-10">
+        <EmptyState title="المنتج غير موجود" text="ربما حُذف أو أنه في مساحة بيانات أخرى." action={<Button asChild><Link to="/library">المكتبة</Link></Button>} />
+      </div>
+    )
+
+  const r = product.research
+  const a = product.analysis
+  const rel = productReliability(product)
+  const actives = detectActives(r?.inci)
+  const inLab = labIds.includes(product.id)
+  const running = stage === 'research' || stage === 'analyze'
+  const base = product.category === 'makeup' ? detectBase(r?.inci) : null
+
+  const makeReport = async () => {
+    const rep: Report = {
+      id: uid('r'),
+      kind: 'product',
+      title: `${product.brand} ${product.name}`,
+      productIds: [product.id],
+      createdAt: new Date().toISOString(),
+      reliability: rel.score,
+      executiveSummary: a?.summary || (r?.inci ? `تم العثور على قائمة مكونات من ${r.sources.length} مصدر. المواد الفعالة المكتشفة: ${[...new Set(actives.map((x) => CLASS_INFO[x.cls].label))].join('، ') || 'لا يوجد'}.` : 'لم تتوفر قائمة مكونات كاملة.'),
+      isDemo: product.isDemo,
+    }
+    await saveReport(rep)
+    setSavedReport(rep.id)
+  }
+
+  return (
+    <div className="container max-w-5xl pt-5 sm:pt-8">
+      <button onClick={() => nav(-1)} className="mb-4 flex items-center gap-1 text-sm text-ink-muted hover:text-burgundy">
+        <ChevronLeft className="h-4 w-4 rotate-180" /> رجوع
+      </button>
+
+      {/* رأس المنتج */}
+      <div className="grid gap-6 md:grid-cols-[320px_1fr]">
+        <motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }}>
+          <ProductImage product={product} className="mx-auto aspect-[4/3] w-full max-w-md md:aspect-square" rounded="rounded-[2rem]" />
+          {(product.imageSource || product.photos.length > 0) && (
+            <p className="mt-2 text-center text-[11px] text-ink-muted">
+              {product.photos.length ? 'صورتك للعبوة' : <>الصورة من <span className="latin">{product.imageSource}</span></>}
+            </p>
+          )}
+        </motion.div>
+        <div>
+          <p className="latin text-start text-xs font-medium uppercase tracking-[0.2em] text-champagne">{product.brand}</p>
+          <h1 className="latin mt-1 text-start text-[26px] font-semibold leading-tight sm:text-[32px]">{product.name}</h1>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {product.productType && <Badge tone="rose">{product.productType}</Badge>}
+            <Badge>{product.category === 'makeup' ? 'مكياج' : 'عناية بالبشرة'}</Badge>
+            {product.declaredConcentration && <Badge tone="champagne">التركيز المعلن <span className="latin">{product.declaredConcentration}</span></Badge>}
+            {product.size && <Badge tone="outline">{product.size}</Badge>}
+            {product.isDemo && <Badge tone="champagne">منتج تجريبي خيالي</Badge>}
+          </div>
+
+          {a?.summary && (
+            <div className="mt-5">
+              <p className="eyebrow mb-1.5">الملخص التنفيذي</p>
+              <p className="text-[15.5px] leading-8 text-ink">{a.summary}</p>
+            </div>
+          )}
+
+          <div className="mt-5 flex items-center gap-4 rounded-2xl bg-white p-4 shadow-soft">
+            <ReliabilityRing score={rel.score} />
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-burgundy">{rel.label}</p>
+              <p className="mt-0.5 text-xs leading-5 text-ink-muted">درجة موثوقية البيانات مبنية على المصادر التي وُجدت فعلاً.</p>
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                {rel.items.map((i) => (
+                  <span key={i.label} className={cn('flex items-center gap-1 text-[11px]', i.ok ? 'text-ok' : 'text-ink-muted')}>
+                    {i.ok ? <Check className="h-3 w-3" /> : <Circle className="h-2.5 w-2.5" />} {i.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Button onClick={() => toggleLab(product.id)} variant={inLab ? 'soft' : 'primary'}>
+              {inLab ? <Check /> : <FlaskConical />} {inLab ? 'في المختبر' : 'أضيفي إلى المختبر'}
+            </Button>
+            {inLab && labIds.length >= 2 && (
+              <Button asChild variant="secondary">
+                <Link to={product.category === 'makeup' ? '/lab?mode=makeup' : '/lab'}>اختبار التوافق ({labIds.length})</Link>
+              </Button>
+            )}
+            {(a || r) && !savedReport && (
+              <Button variant="secondary" onClick={makeReport}>
+                <BookmarkPlus /> حفظ التقرير
+              </Button>
+            )}
+            {savedReport && (
+              <Button asChild variant="soft">
+                <Link to={`/report/${savedReport}`}><Check /> تم الحفظ — عرض</Link>
+              </Button>
+            )}
+            {!product.isDemo && !running && (
+              <Button variant="ghost" onClick={() => run(product)} disabled={!health.tavily && health.checked}>
+                <RefreshCw /> {r ? 'تحديث البيانات' : 'بدء التحليل'}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* مراحل المعالجة */}
+      {(running || stage === 'error') && <Pipeline stage={stage} errStep={error?.step} />}
+      {error && (
+        <div className="mt-4">
+          <ErrorState message={error.err.message} code={error.err.code} onRetry={() => run(product, error.step)} />
+        </div>
+      )}
+
+      {!r && !running && !error && (
+        <div className="mt-8">
+          <EmptyState icon={<Sparkles />} title="لم يُحلل بعد" text="ابدئي البحث عن المكونات وتحليل المنتج." action={<Button onClick={() => run(product)}>بدء التحليل</Button>} />
+        </div>
+      )}
+
+      {r && (
+        <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
+          <div className="space-y-5">
+            {/* ما الذي يجب أن تعرفيه */}
+            {a?.mustKnow?.length ? (
+              <Card className="border-rose-muted/30 bg-gradient-to-bl from-rose-50 to-white">
+                <CardHeader><CardTitle>ما الذي يجب أن تعرفيه؟</CardTitle></CardHeader>
+                <CardContent>
+                  <ul className="space-y-2.5">
+                    {a.mustKnow.map((m, i) => (
+                      <li key={i} className="flex items-start gap-3 text-[14.5px] leading-7">
+                        <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-burgundy" />
+                        {m}
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {a?.warnings?.length ? (
+              <div className="rounded-3xl border border-warn/25 bg-warn-bg p-5">
+                <p className="flex items-center gap-2 font-semibold text-warn"><ShieldAlert className="h-5 w-5" /> تنبيهات تستدعي الحذر</p>
+                <ul className="mt-3 space-y-2 text-[14px] leading-7 text-[#7a5524]">
+                  {a.warnings.map((w, i) => <li key={i}>• {w}</li>)}
+                </ul>
+              </div>
+            ) : null}
+
+            {/* المكونات الفعالة */}
+            <Card>
+              <CardHeader>
+                <CardTitle>المكونات الفعالة ووظيفتها</CardTitle>
+                <p className="text-xs text-ink-muted">«منشور» = وارد في مصادر الشركة · «استنتاج» = تحليل بناءً على المكونات</p>
+              </CardHeader>
+              <CardContent>
+                {a?.keyActives?.length ? (
+                  <div className="divide-y divide-[#F2E7E3]">
+                    {a.keyActives.map((k) => (
+                      <div key={k.name} className="flex items-start gap-3 py-3 first:pt-0">
+                        <div className="min-w-0 flex-1">
+                          <p className="latin text-start font-medium text-burgundy">{k.name}</p>
+                          <p className="mt-0.5 text-[14px] leading-7 text-ink-soft">{k.role}</p>
+                        </div>
+                        <EvidenceTag e={k.evidence} />
+                      </div>
+                    ))}
+                  </div>
+                ) : actives.length ? (
+                  <div className="divide-y divide-[#F2E7E3]">
+                    {dedupe(actives).map((d) => (
+                      <div key={d.ingredient} className="py-3 first:pt-0">
+                        <p className="font-medium text-burgundy"><span className="latin">{d.ingredient}</span> — {CLASS_INFO[d.cls].label}</p>
+                        <p className="mt-0.5 text-[14px] leading-7 text-ink-soft">{CLASS_INFO[d.cls].role}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-ink-muted">{r.inci ? 'لم تُكتشف مواد فعالة معروفة في قاعدة المعرفة.' : 'لا تتوفر قائمة مكونات.'}</p>
+                )}
+                {r.concentrations.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {r.concentrations.map((c, i) => (
+                      <a key={i} href={c.sourceUrl} target="_blank" rel="noreferrer"><Badge tone="champagne">{c.ingredient} <span className="latin">{c.value}</span></Badge></a>
+                    ))}
+                  </div>
+                )}
+                {!r.concentrations.length && !product.declaredConcentration && r.inci && (
+                  <p className="mt-4 text-xs text-ink-muted">تركيزات المواد الفعالة غير معلنة في المصادر التي وجدناها.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {a && (
+              <div className="grid gap-5 md:grid-cols-2">
+                <ListCard title="الفوائد المحتملة" items={a.benefits} tone="ok" />
+                <ListCard title="العيوب والآثار الجانبية المحتملة" items={a.drawbacks} tone="warn" />
+                <SkinCard title="قد يناسب" icon={<UserRound className="h-4 w-4" />} items={a.suitedSkin} />
+                <SkinCard title="يحتاج إلى احتياط" icon={<AlertTriangle className="h-4 w-4" />} items={a.cautionSkin} caution />
+              </div>
+            )}
+
+            {base && (
+              <Card>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5 text-rose-muted" /> قاعدة التركيبة (تقديرية)</CardTitle></CardHeader>
+                <CardContent>
+                  <Badge tone="rose" className="text-sm">{base.label}</Badge>
+                  <ul className="mt-3 space-y-1 text-sm text-ink-soft">{base.evidence.map((e, i) => <li key={i}>• {e}</li>)}</ul>
+                  {base.filmFormers.length > 0 && <p className="mt-2 text-xs text-ink-muted">مكونات مكوّنة للغشاء: <span className="latin">{base.filmFormers.join(', ')}</span></p>}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* طريقة الاستخدام */}
+            <Card>
+              <CardHeader><CardTitle>طريقة الاستخدام المعلنة</CardTitle></CardHeader>
+              <CardContent>
+                {r.directions ? (
+                  <>
+                    <p className="text-[14.5px] leading-7">{r.directions.text}</p>
+                    <a href={r.directions.sourceUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs text-burgundy">المصدر <ExternalLink className="h-3 w-3" /></a>
+                  </>
+                ) : (
+                  <p className="text-sm text-ink-muted">لم نعثر على طريقة استخدام منشورة. اتبعي التعليمات المطبوعة على العبوة.</p>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* جدول المكونات */}
+            <IngredientsTable product={product} />
+          </div>
+
+          <aside className="space-y-5">
+            {r.notes.length > 0 && (
+              <Card className="p-5">
+                <p className="mb-2 text-sm font-semibold">ملاحظات حول البيانات</p>
+                <ul className="space-y-2 text-[13px] leading-6 text-ink-soft">{r.notes.map((n, i) => <li key={i}>• {n}</li>)}</ul>
+              </Card>
+            )}
+            <Card className="p-5">
+              <p className="mb-3 text-sm font-semibold">المصادر المستخدمة</p>
+              <SourceList sources={r.sources} />
+              <p className="mt-3 text-[11px] text-ink-muted">آخر تحديث: {formatDate(r.fetchedAt)}{a?.model && <> · التحليل بواسطة <span className="latin">{a.model}</span></>}</p>
+            </Card>
+            {r.claims.length > 0 && (
+              <Card className="p-5">
+                <p className="mb-2 text-sm font-semibold">ادعاءات الشركة المنشورة</p>
+                <ul className="space-y-2 text-[13px] leading-6 text-ink-soft">{r.claims.map((c, i) => <li key={i}>• {c.text}</li>)}</ul>
+              </Card>
+            )}
+            <Disclaimer />
+            {!product.isDemo && (
+              <button
+                onClick={async () => {
+                  if (confirm('حذف المنتج من مكتبتك؟')) {
+                    await removeProduct(product.id)
+                    nav('/library')
+                  }
+                }}
+                className="flex w-full items-center justify-center gap-2 py-2 text-sm text-ink-muted hover:text-sep"
+              >
+                <Trash2 className="h-4 w-4" /> حذف المنتج
+              </button>
+            )}
+          </aside>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function dedupe<T extends { ingredient: string }>(xs: T[]) {
+  const seen = new Set<string>()
+  return xs.filter((x) => (seen.has(x.ingredient) ? false : (seen.add(x.ingredient), true)))
+}
+
+function Pipeline({ stage, errStep }: { stage: Stage; errStep?: 'research' | 'analyze' }) {
+  const steps = [
+    { key: 'research', label: 'البحث في المصادر الرسمية وقواعد المكونات', sub: 'Tavily · استخراج INCI · التحقق من كل مكوّن' },
+    { key: 'analyze', label: 'تحليل المكونات والفوائد والاحتياطات', sub: 'Gemini · مبني على البيانات الموثقة فقط' },
+  ] as const
+  const idx = stage === 'research' ? 0 : stage === 'analyze' ? 1 : stage === 'done' ? 2 : errStep === 'analyze' ? 1 : 0
+  return (
+    <Card className="mt-6 p-5">
+      <div className="space-y-4">
+        {steps.map((s, i) => {
+          const state = i < idx ? 'done' : i === idx ? (stage === 'error' ? 'error' : 'active') : 'todo'
+          return (
+            <div key={s.key} className="flex items-start gap-3">
+              <span className={cn('mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full', state === 'done' ? 'bg-ok-bg text-ok' : state === 'active' ? 'bg-rose-50 text-burgundy' : state === 'error' ? 'bg-sep-bg text-sep' : 'bg-ivory-200 text-ink-muted')}>
+                {state === 'done' ? <CheckCircle2 className="h-4 w-4" /> : state === 'active' ? <Loader2 className="h-4 w-4 animate-spin" /> : state === 'error' ? <AlertTriangle className="h-4 w-4" /> : <Circle className="h-3 w-3" />}
+              </span>
+              <div>
+                <p className={cn('text-sm font-medium', state === 'todo' ? 'text-ink-muted' : 'text-ink')}>{s.label}</p>
+                <p className="latin text-start text-[11px] text-ink-muted">{s.sub}</p>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {stage !== 'error' && <p className="mt-4 text-xs text-ink-muted">قد يستغرق ذلك حتى دقيقة لأننا نقرأ المصادر فعلياً.</p>}
+    </Card>
+  )
+}
+
+function ListCard({ title, items, tone }: { title: string; items: { text: string; evidence: 'published' | 'inference' }[]; tone: 'ok' | 'warn' }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+      <CardContent>
+        {items.length ? (
+          <ul className="space-y-3">
+            {items.map((b, i) => (
+              <li key={i} className="flex items-start gap-2.5 text-[14px] leading-7">
+                <span className={cn('mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full', tone === 'ok' ? 'bg-ok' : 'bg-warn')} />
+                <span className="flex-1">{b.text}</span>
+                <EvidenceTag e={b.evidence} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-ink-muted">لا يوجد.</p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function SkinCard({ title, items, icon, caution }: { title: string; items: string[]; icon: React.ReactNode; caution?: boolean }) {
+  return (
+    <Card>
+      <CardHeader><CardTitle className="flex items-center gap-2">{icon}{title}</CardTitle></CardHeader>
+      <CardContent>
+        {items.length ? (
+          <div className="flex flex-wrap gap-2">
+            {items.map((s, i) => (
+              <span key={i} className={cn('rounded-2xl px-3 py-1.5 text-[13px] leading-6', caution ? 'bg-warn-bg text-[#7a5524]' : 'bg-ok-bg text-[#3c5f4c]')}>{s}</span>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-ink-muted">لا توجد معلومات كافية.</p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function IngredientsTable({ product }: { product: Product }) {
+  const r = product.research!
+  const [showAll, setShowAll] = useState(false)
+  if (!r.inci?.length)
+    return (
+      <Card className="p-5">
+        <p className="font-semibold">جدول المكونات</p>
+        <div className="mt-3">
+          <InfoNote>لم نعثر على قائمة المكونات الكاملة لهذا المنتج في المصادر المتاحة. لن نقدم تحليلاً للتوافق قبل توفرها — يمكنك تصوير ظهر العبوة لقراءة المكونات.</InfoNote>
+        </div>
+      </Card>
+    )
+  const actives = detectActives(r.inci)
+  const list = showAll ? r.inci : r.inci.slice(0, 14)
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle>جدول المكونات (INCI)</CardTitle>
+          {r.inciVerified && <Badge tone="ok"><Check /> مُتحقق منه</Badge>}
+        </div>
+        <p className="text-xs text-ink-muted">بالترتيب المعلن (من الأعلى نسبة إلى الأقل عادة). {r.verification.removed.length ? `استُبعد ${r.verification.removed.length} عنصر لم يظهر في نص المصدر.` : ''}</p>
+      </CardHeader>
+      <CardContent>
+        <div className="overflow-hidden rounded-2xl border hairline">
+          <table className="w-full text-sm">
+            <thead className="bg-ivory-100 text-xs text-ink-muted">
+              <tr>
+                <th className="w-10 px-3 py-2 text-start font-medium">#</th>
+                <th className="px-3 py-2 text-start font-medium">المكوّن</th>
+                <th className="px-3 py-2 text-start font-medium">الفئة</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((ing, i) => {
+                const d = actives.filter((x) => x.index === i)
+                return (
+                  <tr key={i} className={cn('border-t hairline', d.length && 'bg-rose-50/40')}>
+                    <td className="px-3 py-2 text-xs text-ink-muted">{i + 1}</td>
+                    <td className="latin px-3 py-2 text-start">{ing}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap gap-1">
+                        {d.map((x) => <Badge key={x.cls} tone={CLASS_INFO[x.cls].potent ? 'rose' : 'neutral'} className="text-[10.5px]">{CLASS_INFO[x.cls].label}{x.likelyLow ? ' ·منخفض غالباً' : ''}</Badge>)}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {r.inci.length > 14 && (
+          <Button variant="ghost" size="sm" className="mt-3" onClick={() => setShowAll((s) => !s)}>
+            {showAll ? 'عرض أقل' : `عرض كل المكونات (${r.inci.length})`}
+          </Button>
+        )}
+        {r.inciSourceUrl && (
+          <a href={r.inciSourceUrl} target="_blank" rel="noreferrer" className="mt-2 flex items-center gap-1 text-xs text-burgundy">
+            مصدر القائمة <ExternalLink className="h-3 w-3" />
+          </a>
+        )}
+        {r.versions.length > 0 && (
+          <div className="mt-5">
+            <Separator className="mb-4" />
+            <p className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4 text-champagne" /> إصدارات أو قوائم مختلفة</p>
+            <p className="mt-1 text-xs text-ink-muted">لم ندمج هذه القوائم مع القائمة الأساسية — قد تخص تركيبة أو سوقاً مختلفاً.</p>
+            {r.versions.map((v, i) => (
+              <details key={i} className="mt-3 rounded-2xl bg-ivory-100 p-3">
+                <summary className="cursor-pointer text-sm">{v.label} {v.note && <span className="text-xs text-ink-muted">— {v.note}</span>}</summary>
+                <p className="latin mt-2 text-start text-xs leading-6 text-ink-soft">{v.inci.join(', ')}</p>
+                <a href={v.sourceUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-burgundy">المصدر <ExternalLink className="h-3 w-3" /></a>
+              </details>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
