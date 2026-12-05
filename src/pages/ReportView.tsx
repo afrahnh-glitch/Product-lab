@@ -1,8 +1,11 @@
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Printer, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Check, ChevronLeft, Copy, Printer, Trash2 } from 'lucide-react'
+import { IN_CLAUDE } from '@/lib/runtime'
+import { STATUS_META } from '@/engine/compat'
 import { useLab } from '@/hooks/useLab'
 import { Badge, Button, Card, Skeleton } from '@/components/ui'
-import { Disclaimer, EmptyState, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
+import { ConfirmButton, Disclaimer, EmptyState, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
 import { PairCard, PairMatrix, StatusDonut } from '@/components/CompatResults'
 import { Separations, SlotCard } from './Routine'
 import { reliabilityLabel } from '@/engine/reliability'
@@ -17,6 +20,24 @@ export default function ReportView() {
   const nav = useNavigate()
   const { reports, products, loading, removeReport } = useLab()
   const r = reports.find((x) => x.id === id)
+  const [copied, setCopied] = useState(false)
+  const copySummary = async () => {
+    if (!r) return
+    const name = (pid: string) => products.find((p) => p.id === pid)?.name ?? ''
+    const lines = [
+      `PRODUCT LAB — ${r.title}`,
+      r.executiveSummary,
+      ...(r.pairs ?? []).map((p) => `• ${name(p.aId)} + ${name(p.bId)}: ${STATUS_META[p.status].label}${p.findings[0] ? ` — ${p.findings[0].title}` : ''}`),
+      `موثوقية البيانات: ${r.reliability}/100`,
+    ]
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* الحافظة غير متاحة */
+    }
+  }
   if (loading && !r) return <div className="container max-w-4xl pt-8"><Skeleton className="h-80" /></div>
   if (!r) return <div className="container max-w-xl pt-10"><EmptyState title="التقرير غير موجود" action={<Button asChild><Link to="/library?tab=reports">التقارير</Link></Button>} /></div>
 
@@ -29,8 +50,9 @@ export default function ReportView() {
       <div className="mb-4 flex items-center justify-between print:hidden">
         <button onClick={() => nav(-1)} className="flex items-center gap-1 text-sm text-ink-muted hover:text-burgundy"><ChevronLeft className="h-4 w-4 rotate-180" /> رجوع</button>
         <div className="flex gap-1">
-          <Button variant="ghost" size="sm" onClick={() => window.print()}><Printer /> طباعة / PDF</Button>
-          <Button variant="ghost" size="sm" onClick={async () => { if (confirm('حذف التقرير؟')) { await removeReport(r.id); nav('/library?tab=reports') } }}><Trash2 /></Button>
+          {!IN_CLAUDE && <Button variant="ghost" size="sm" onClick={() => window.print()}><Printer /> طباعة / PDF</Button>}
+          <Button variant="ghost" size="sm" onClick={copySummary}>{copied ? <Check /> : <Copy />} {copied ? 'تم النسخ' : 'نسخ الملخص'}</Button>
+          <ConfirmButton onConfirm={async () => { await removeReport(r.id); nav('/library?tab=reports') }} label="" confirmLabel="تأكيد الحذف" icon={<Trash2 className="h-4 w-4" />} className="px-2" />
         </div>
       </div>
 

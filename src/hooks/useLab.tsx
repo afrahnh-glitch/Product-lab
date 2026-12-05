@@ -6,6 +6,7 @@ import { DEMO_PRODUCTS } from '@/lib/demo'
 import { api } from '@/lib/api'
 
 interface Health {
+  mode?: 'web' | 'claude'
   checked: boolean
   gemini: boolean
   tavily: boolean
@@ -94,7 +95,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     api
       .health()
-      .then((h) => setHealth({ checked: true, gemini: h.gemini, tavily: h.tavily, backend: true }))
+      .then((h) => setHealth({ checked: true, gemini: h.gemini, tavily: h.tavily, backend: true, mode: h.mode }))
       .catch(() => setHealth({ checked: true, gemini: false, tavily: false, backend: false }))
   }, [])
 

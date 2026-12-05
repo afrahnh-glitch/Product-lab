@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, ImagePlus, RefreshCcw, SwitchCamera } from 'lucide-react'
 import { Button } from './ui'
 import { compressForVision } from '@/lib/image'
+import { IN_CLAUDE } from '@/lib/runtime'
 
 /**
  * كاميرا مباشرة (getUserMedia) مع التقاط عدة صور، وبديل تلقائي لكاميرا النظام
@@ -11,7 +12,8 @@ export function CameraCapture({ onCapture, disabled }: { onCapture: (dataUrl: st
   const videoRef = useRef<HTMLVideoElement>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  const [state, setState] = useState<'idle' | 'starting' | 'live' | 'denied' | 'unsupported'>('idle')
+  // داخل Claude لا يُسمح بالكاميرا المباشرة؛ نستخدم كاميرا الجهاز عبر اختيار الصورة
+  const [state, setState] = useState<'idle' | 'starting' | 'live' | 'denied' | 'unsupported'>(IN_CLAUDE ? 'unsupported' : 'idle')
   const [facing, setFacing] = useState<'environment' | 'user'>('environment')
   const [flash, setFlash] = useState(false)
 
@@ -92,7 +94,9 @@ export function CameraCapture({ onCapture, disabled }: { onCapture: (dataUrl: st
               {state === 'denied'
                 ? 'لم يُسمح بالوصول إلى الكاميرا. يمكنك استخدام كاميرا الجهاز مباشرة.'
                 : state === 'unsupported'
-                  ? 'المتصفح لا يدعم الكاميرا المباشرة هنا. استخدمي كاميرا الجهاز.'
+                  ? IN_CLAUDE
+                    ? 'صوّري العبوة من الأمام، ثم صوّري قائمة المكونات على ظهرها — يمكنك التقاط عدة صور للمنتج نفسه.'
+                    : 'المتصفح لا يدعم الكاميرا المباشرة هنا. استخدمي كاميرا الجهاز.'
                   : 'صوّري العبوة من الأمام ثم من الخلف — يمكنك التقاط عدة صور للمنتج نفسه.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2">
@@ -102,7 +106,7 @@ export function CameraCapture({ onCapture, disabled }: { onCapture: (dataUrl: st
                 </Button>
               )}
               <Button variant="secondary" onClick={() => fileRef.current?.click()} disabled={disabled}>
-                <ImagePlus /> كاميرا الجهاز
+                <ImagePlus /> {IN_CLAUDE ? 'التقاط صورة' : 'كاميرا الجهاز'}
               </Button>
             </div>
           </div>

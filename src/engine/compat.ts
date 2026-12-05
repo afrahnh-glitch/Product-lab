@@ -351,5 +351,8 @@ export function groupNotes(products: Product[]): string[] {
   if (photosens)
     notes.push('بعض المنتجات تحتوي مواد (أحماض AHA أو ريتينويد) قد تزيد حساسية البشرة للشمس؛ استخدام واقي الشمس نهاراً مهم مع هذه المنتجات.')
   if (photosens && !hasSpf) notes.push('لا يوجد واقي شمس ضمن المنتجات المضافة إلى المختبر.')
+  const fromKnowledge = products.filter((p) => p.research?.origin === 'knowledge').map((p) => p.name)
+  if (fromKnowledge.length)
+    notes.push(`قوائم مكونات هذه المنتجات من معرفة Claude العامة وليست من العبوة: ${fromKnowledge.join('، ')}. للحكم الأدق صوّري قائمة المكونات من صفحة كل منتج.`)
   return notes
 }

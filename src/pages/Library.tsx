@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Beaker, Database, FileText, Search, Trash2, UserRound } from 'lucide-react'
 import { useLab } from '@/hooks/useLab'
 import { Badge, Button, Card, Input, Tabs, TabsContent, TabsList, TabsTrigger, Skeleton } from '@/components/ui'
-import { EmptyState, InfoNote } from '@/components/common'
+import { ConfirmButton, EmptyState, InfoNote } from '@/components/common'
+import { IN_CLAUDE } from '@/lib/runtime'
 import { ProductCard } from '@/components/ProductCard'
 import { cn, formatDate } from '@/lib/utils'
 
@@ -95,9 +96,7 @@ export default function Library() {
                     <p className="mt-1.5 line-clamp-2 text-[13px] leading-6 text-ink-soft">{r.executiveSummary}</p>
                     <p className="mt-3 text-xs text-ink-muted">{formatDate(r.createdAt)}</p>
                   </Link>
-                  <button onClick={() => confirm('حذف التقرير؟') && removeReport(r.id)} className="absolute left-4 top-4 text-ink-muted hover:text-sep" aria-label="حذف التقرير">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <ConfirmButton onConfirm={() => removeReport(r.id)} label="" confirmLabel="تأكيد الحذف" icon={<Trash2 className="h-4 w-4" />} className="absolute left-4 top-4" />
                 </Card>
               ))}
             </div>
@@ -108,12 +107,25 @@ export default function Library() {
       <Card className="mt-10 p-5">
         <p className="text-sm font-semibold">حالة الخدمات</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
-          <Badge tone={health.backend ? 'ok' : 'unk'}>الخادم {health.backend ? 'متصل' : 'غير متاح'}</Badge>
-          <Badge tone={health.gemini ? 'ok' : 'warn'}>Gemini {health.gemini ? 'مفعّل' : 'بانتظار المفتاح'}</Badge>
-          <Badge tone={health.tavily ? 'ok' : 'warn'}>Tavily {health.tavily ? 'مفعّل' : 'بانتظار المفتاح'}</Badge>
-          <Badge tone="ok">محرك التوافق يعمل محلياً</Badge>
+          {IN_CLAUDE ? (
+            <>
+              <Badge tone={health.gemini ? 'ok' : 'warn'}>Claude {health.gemini ? 'متصل' : 'غير متاح'}</Badge>
+              <Badge tone="ok">محرك التوافق يعمل محلياً</Badge>
+            </>
+          ) : (
+            <>
+              <Badge tone={health.backend ? 'ok' : 'unk'}>الخادم {health.backend ? 'متصل' : 'غير متاح'}</Badge>
+              <Badge tone={health.gemini ? 'ok' : 'warn'}>Gemini {health.gemini ? 'مفعّل' : 'بانتظار المفتاح'}</Badge>
+              <Badge tone={health.tavily ? 'ok' : 'warn'}>Tavily {health.tavily ? 'مفعّل' : 'بانتظار المفتاح'}</Badge>
+              <Badge tone="ok">محرك التوافق يعمل محلياً</Badge>
+            </>
+          )}
         </div>
-        <p className="mt-3 text-xs leading-5 text-ink-muted">بياناتك محفوظة على هذا الجهاز فقط (IndexedDB). المفاتيح محفوظة على الخادم ولا تصل إلى المتصفح.</p>
+        <p className="mt-3 text-xs leading-5 text-ink-muted">
+          {IN_CLAUDE
+            ? 'بياناتك محفوظة في مساحتك الخاصة داخل Claude، تصلين إليها من أي جهاز، ولا يراها غيرك.'
+            : 'بياناتك محفوظة على هذا الجهاز فقط (IndexedDB). المفاتيح محفوظة على الخادم ولا تصل إلى المتصفح.'}
+        </p>
       </Card>
     </div>
   )

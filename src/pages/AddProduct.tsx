@@ -6,7 +6,8 @@ import { Badge, Button, Card, Input, Progress, Tabs, TabsContent, TabsList, Tabs
 import { CameraCapture } from '@/components/CameraCapture'
 import { EmptyState, ErrorState, InfoNote, ProductImage, ServiceNotice } from '@/components/common'
 import { api, ClientError } from '@/lib/api'
-import { ACCEPTED, compressForVision } from '@/lib/image'
+import { ACCEPTED, compressForVision, thumbnail } from '@/lib/image'
+import { IN_CLAUDE } from '@/lib/runtime'
 import { uid } from '@/lib/storage'
 import type { Candidate, Category, IdentifyResult, Product } from '@/lib/types'
 import { cn, pct } from '@/lib/utils'
@@ -22,7 +23,7 @@ export default function AddProduct() {
   const [photos, setPhotos] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<ClientError | null>(null)
-  const [result, setResult] = useState<{ candidates: Candidate[]; quality?: IdentifyResult['imageQuality']; notes?: string; text?: string[]; origin: Method } | null>(null)
+  const [result, setResult] = useState<{ candidates: Candidate[]; quality?: IdentifyResult['imageQuality']; notes?: string; text?: string[]; inci?: string[] | null; origin: Method } | null>(null)
   const [chosen, setChosen] = useState<Candidate | null>(null)
 
   const setTab = (t: string) => {
@@ -39,7 +40,7 @@ export default function AddProduct() {
     setResult(null)
     try {
       const r = await api.identify(photos)
-      setResult({ candidates: r.candidates, quality: r.imageQuality, notes: r.notes, text: r.extractedText, origin: method })
+      setResult({ candidates: r.candidates, quality: r.imageQuality, notes: r.notes, text: r.extractedText, inci: r.inciFromImage, origin: method })
     } catch (e) {
       setError(e as ClientError)
     } finally {
@@ -81,7 +82,7 @@ export default function AddProduct() {
       <AnimatePresence mode="wait">
         {chosen ? (
           <motion.div key="confirm" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-            <ConfirmForm candidate={chosen} photos={photos} defaultCategory={category} onBack={() => setChosen(null)} />
+            <ConfirmForm candidate={chosen} photos={photos} inciFromImage={chosen.origin === 'vision' ? result?.inci ?? null : null} defaultCategory={category} onBack={() => setChosen(null)} />
           </motion.div>
         ) : (
           <motion.div key="pick" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -248,6 +249,7 @@ function SmartSearch({ category, onPick }: { category: Category; onPick: (c: Can
     }
     const ctrl = new AbortController()
     const t = setTimeout(async () => {
+      if (IN_CLAUDE && local.length && s.length < 4) return
       setLoading(true)
       try {
         const r = await api.suggest(s, ctrl.signal)
@@ -257,7 +259,7 @@ function SmartSearch({ category, onPick }: { category: Category; onPick: (c: Can
       } finally {
         setLoading(false)
       }
-    }, 450)
+    }, IN_CLAUDE ? 900 : 450)
     return () => {
       clearTimeout(t)
       ctrl.abort()
@@ -281,7 +283,7 @@ function SmartSearch({ category, onPick }: { category: Category; onPick: (c: Can
         <Input
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="مثال: ordinary niacin أو cerave pm"
+          placeholder={IN_CLAUDE ? 'مثال: سيرافي، اورديناري نياسيناميد، cerave pm' : 'مثال: ordinary niacin أو cerave pm'}
           className="h-14 pr-12 latin text-start"
           dir="auto"
           autoFocus
@@ -290,7 +292,11 @@ function SmartSearch({ category, onPick }: { category: Category; onPick: (c: Can
         />
         {loading && <Loader2 className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-rose-muted" />}
       </div>
-      <p className="mt-2 text-xs text-ink-muted">اكتبي اسم العلامة أو جزءاً من اسم المنتج. الاقتراحات الفورية من قاعدة Open Beauty Facts المفتوحة.</p>
+      <p className="mt-2 text-xs text-ink-muted">
+        {IN_CLAUDE
+          ? 'اكتبي جزءاً من الاسم بالعربية أو الإنجليزية (مثل «سيرافي» أو «ordinary niacin») ويقترح Claude المنتجات المطابقة.'
+          : 'اكتبي اسم العلامة أو جزءاً من اسم المنتج. الاقتراحات الفورية من قاعدة Open Beauty Facts المفتوحة.'}
+      </p>
 
       {local.length > 0 && (
         <div className="mt-5">
@@ -323,7 +329,7 @@ function SmartSearch({ category, onPick }: { category: Category; onPick: (c: Can
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-sm font-medium">لم تجدي المنتج؟</p>
-              <p className="text-xs text-ink-muted">ابحثي في الإنترنت عن «{q}» ونقترح المنتجات المطابقة من النتائج.</p>
+              <p className="text-xs text-ink-muted">{IN_CLAUDE ? `اطلبي اقتراحات أوسع من Claude لـ «${q}».` : `ابحثي في الإنترنت عن «${q}» ونقترح المنتجات المطابقة من النتائج.`}</p>
             </div>
             <Button variant="soft" onClick={runWeb} disabled={web.loading}>
               {web.loading ? <Loader2 className="animate-spin" /> : <Globe />} بحث موسّع
@@ -502,7 +508,7 @@ function Candidates({ result, photos, onPick, onReset }: { result: { candidates:
 }
 
 /* ---------- تأكيد هوية المنتج ---------- */
-function ConfirmForm({ candidate, photos, defaultCategory, onBack }: { candidate: Candidate; photos: string[]; defaultCategory: Category; onBack: () => void }) {
+function ConfirmForm({ candidate, photos, inciFromImage, defaultCategory, onBack }: { candidate: Candidate; photos: string[]; inciFromImage: string[] | null; defaultCategory: Category; onBack: () => void }) {
   const nav = useNavigate()
   const { saveProduct } = useLab()
   const [f, setF] = useState({
@@ -520,6 +526,8 @@ function ConfirmForm({ candidate, photos, defaultCategory, onBack }: { candidate
   const submit = async () => {
     setSaving(true)
     const now = new Date().toISOString()
+    // صور مصغرة فقط تُحفظ مع المنتج (التخزين أخف وأسرع)
+    const thumbs = usePhotos ? await Promise.all(photos.slice(0, 2).map((d) => thumbnail(d, 520).catch(() => d))) : []
     const p: Product = {
       id: uid('p'),
       createdAt: now,
@@ -530,11 +538,18 @@ function ConfirmForm({ candidate, photos, defaultCategory, onBack }: { candidate
       category: f.category,
       declaredConcentration: f.declaredConcentration.trim() || null,
       size: f.size.trim() || null,
-      photos: usePhotos ? photos.slice(0, 2) : [],
+      photos: thumbs,
       imageUrl: candidate.imageUrl ?? null,
       imageSource: candidate.imageSource ?? null,
       identity: { method: candidate.origin, confidence: candidate.confidence, confirmedAt: now },
       saved: true,
+      research: inciFromImage?.length
+        ? {
+            inci: inciFromImage, inciSourceUrl: null, inciVerified: true, versions: [], concentrations: [], directions: null, ph: null, size: null, claims: [],
+            sources: [{ url: '', title: 'صورة قائمة المكونات على العبوة', domain: 'صورتك', kind: 'package', accessedAt: now }],
+            notes: ['قائمة المكونات مقروءة من صورة العبوة التي التقطتِها.'], verification: { checked: inciFromImage.length, removed: [] }, fetchedAt: now, origin: 'package',
+          }
+        : undefined,
     }
     await saveProduct(p)
     nav(`/product/${p.id}?run=1`)
@@ -594,7 +609,13 @@ function ConfirmForm({ candidate, photos, defaultCategory, onBack }: { candidate
       </div>
 
       <div className="mt-5">
-        <InfoNote>بعد التأكيد سنبحث عن قائمة المكونات الكاملة من الموقع الرسمي وقواعد بيانات المكونات، ونتحقق من كل مكوّن مقابل نص المصدر.</InfoNote>
+        <InfoNote>
+          {inciFromImage?.length
+            ? `قرأنا قائمة المكونات من صورتك (${inciFromImage.length} مكوّناً). سنحلل المنتج بناءً عليها مباشرة.`
+            : IN_CLAUDE
+              ? 'بعد التأكيد يجمع Claude قائمة المكونات المعروفة للمنتج ويحللها. للدقة الكاملة يمكنك لاحقاً تصوير قائمة المكونات من ظهر العبوة.'
+              : 'بعد التأكيد سنبحث عن قائمة المكونات الكاملة من الموقع الرسمي وقواعد بيانات المكونات، ونتحقق من كل مكوّن مقابل نص المصدر.'}
+        </InfoNote>
       </div>
       <Button className="mt-5 w-full" size="lg" disabled={!valid || saving} onClick={submit}>
         {saving ? <Loader2 className="animate-spin" /> : <Check />} تأكيد وبدء التحليل

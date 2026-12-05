@@ -8,7 +8,10 @@ import { useLab } from '@/hooks/useLab'
 import { api, ClientError } from '@/lib/api'
 import type { Product, Report } from '@/lib/types'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Separator, Skeleton } from '@/components/ui'
-import { Disclaimer, EmptyState, ErrorState, EvidenceTag, InfoNote, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
+import { ConfirmButton, Disclaimer, EmptyState, ErrorState, EvidenceTag, InfoNote, ProductImage, ReliabilityRing, SourceList } from '@/components/common'
+import { IN_CLAUDE } from '@/lib/runtime'
+import { compressForVision } from '@/lib/image'
+import { Camera, ScanText } from 'lucide-react'
 import { CLASS_INFO, detectActives } from '@/engine/ingredients'
 import { productReliability } from '@/engine/reliability'
 import { detectBase } from '@/engine/makeup'
@@ -68,7 +71,7 @@ export default function ProductDetail() {
       started.current = true
       params.delete('run')
       setParams(params, { replace: true })
-      run(product)
+      run(product, product.research?.inci?.length ? 'analyze' : 'research')
     }
   }, [product, params, setParams, run])
 
@@ -196,12 +199,34 @@ export default function ProductDetail() {
       {!r && !running && !error && (
         <div className="mt-8">
           <EmptyState icon={<Sparkles />} title="لم يُحلل بعد" text="ابدئي البحث عن المكونات وتحليل المنتج." action={<Button onClick={() => run(product)}>بدء التحليل</Button>} />
+          {!product.isDemo && (
+            <div className="mt-4">
+              <ReadInciCard
+                product={product}
+                onDone={async (research) => {
+                  const next = { ...product, research }
+                  await saveProduct(next)
+                  run(next, 'analyze')
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
 
       {r && (
         <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
           <div className="space-y-5">
+            {r.origin !== 'package' && !product.isDemo && (
+              <ReadInciCard
+                product={product}
+                onDone={async (research) => {
+                  const next = { ...product, research, analysis: undefined }
+                  await saveProduct(next)
+                  run(next, 'analyze')
+                }}
+              />
+            )}
             {/* ما الذي يجب أن تعرفيه */}
             {a?.mustKnow?.length ? (
               <Card className="border-rose-muted/30 bg-gradient-to-bl from-rose-50 to-white">
@@ -331,17 +356,15 @@ export default function ProductDetail() {
             )}
             <Disclaimer />
             {!product.isDemo && (
-              <button
-                onClick={async () => {
-                  if (confirm('حذف المنتج من مكتبتك؟')) {
-                    await removeProduct(product.id)
-                    nav('/library')
-                  }
+              <ConfirmButton
+                onConfirm={async () => {
+                  await removeProduct(product.id)
+                  nav('/library')
                 }}
-                className="flex w-full items-center justify-center gap-2 py-2 text-sm text-ink-muted hover:text-sep"
-              >
-                <Trash2 className="h-4 w-4" /> حذف المنتج
-              </button>
+                label="حذف المنتج"
+                icon={<Trash2 className="h-4 w-4" />}
+                className="w-full py-2"
+              />
             )}
           </aside>
         </div>
@@ -357,8 +380,10 @@ function dedupe<T extends { ingredient: string }>(xs: T[]) {
 
 function Pipeline({ stage, errStep }: { stage: Stage; errStep?: 'research' | 'analyze' }) {
   const steps = [
-    { key: 'research', label: 'البحث في المصادر الرسمية وقواعد المكونات', sub: 'Tavily · استخراج INCI · التحقق من كل مكوّن' },
-    { key: 'analyze', label: 'تحليل المكونات والفوائد والاحتياطات', sub: 'Gemini · مبني على البيانات الموثقة فقط' },
+    IN_CLAUDE
+      ? { key: 'research', label: 'جمع قائمة المكونات المعروفة للمنتج', sub: 'Claude · مع تمييز ما يحتاج تحققاً من العبوة' }
+      : { key: 'research', label: 'البحث في المصادر الرسمية وقواعد المكونات', sub: 'Tavily · استخراج INCI · التحقق من كل مكوّن' },
+    { key: 'analyze', label: 'تحليل المكونات والفوائد والاحتياطات', sub: IN_CLAUDE ? 'Claude · مبني على قائمة المكونات فقط' : 'Gemini · مبني على البيانات الموثقة فقط' },
   ] as const
   const idx = stage === 'research' ? 0 : stage === 'analyze' ? 1 : stage === 'done' ? 2 : errStep === 'analyze' ? 1 : 0
   return (
@@ -445,7 +470,13 @@ function IngredientsTable({ product }: { product: Product }) {
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
           <CardTitle>جدول المكونات (INCI)</CardTitle>
-          {r.inciVerified && <Badge tone="ok"><Check /> مُتحقق منه</Badge>}
+          {r.origin === 'package' ? (
+            <Badge tone="ok"><Check /> من صورة العبوة</Badge>
+          ) : r.origin === 'knowledge' ? (
+            <Badge tone="warn">من معرفة Claude · غير متحقق مباشرة</Badge>
+          ) : (
+            r.inciVerified && <Badge tone="ok"><Check /> مُتحقق منه</Badge>
+          )}
         </div>
         <p className="text-xs text-ink-muted">بالترتيب المعلن (من الأعلى نسبة إلى الأقل عادة). {r.verification.removed.length ? `استُبعد ${r.verification.removed.length} عنصر لم يظهر في نص المصدر.` : ''}</p>
       </CardHeader>
@@ -502,6 +533,57 @@ function IngredientsTable({ product }: { product: Product }) {
           </div>
         )}
       </CardContent>
+    </Card>
+  )
+}
+
+/** قراءة قائمة المكونات من صورة ظهر العبوة — أدق مصدر لأنها من المنتج الذي بين يديك */
+function ReadInciCard({ product, onDone }: { product: Product; onDone: (r: NonNullable<Product['research']>) => void }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<ClientError | null>(null)
+  const r = product.research
+  const handle = async (files: FileList | null) => {
+    if (!files?.length) return
+    setErr(null)
+    setBusy(true)
+    try {
+      const imgs: string[] = []
+      for (const f of Array.from(files).slice(0, 3)) imgs.push(await compressForVision(f))
+      const research = await api.readInci(imgs, product)
+      onDone({ ...research, imageUrl: r?.imageUrl, imageSourceUrl: r?.imageSourceUrl })
+    } catch (e) {
+      setErr(e instanceof ClientError ? e : new ClientError('X', 'تعذّرت قراءة الصورة.'))
+    } finally {
+      setBusy(false)
+      if (ref.current) ref.current.value = ''
+    }
+  }
+  return (
+    <Card className="border-champagne/40 bg-gradient-to-bl from-champagne-50 to-white p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-champagne shadow-soft"><ScanText className="h-5 w-5" /></span>
+        <div className="flex-1">
+          <p className="font-semibold text-ink">{r?.origin === 'knowledge' ? 'تأكدي من المكونات من العبوة نفسها' : 'صوّري قائمة المكونات'}</p>
+          <p className="mt-1 text-[13px] leading-6 text-ink-soft">
+            {r?.origin === 'knowledge'
+              ? 'القائمة الحالية من معرفة Claude العامة وقد تختلف عن إصدار عبوتك. صوّري الجزء المكتوب فيه Ingredients على ظهر العبوة لنحلل المكونات الفعلية.'
+              : 'صوّري الجزء المكتوب فيه Ingredients على ظهر العبوة، ونقرأ القائمة كما هي ونحلل المنتج بدقة.'}
+          </p>
+          {r?.verifyLinks?.length ? (
+            <div className="mt-2 flex flex-wrap gap-3 text-xs">
+              {r.verifyLinks.map((l) => (
+                <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-burgundy">{l.label} <ExternalLink className="h-3 w-3" /></a>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <Button className="mt-4 w-full" variant="champagne" disabled={busy} onClick={() => ref.current?.click()}>
+        {busy ? <Loader2 className="animate-spin" /> : <Camera />} {busy ? 'نقرأ قائمة المكونات…' : 'تصوير أو اختيار صورة المكونات'}
+      </Button>
+      <input ref={ref} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => handle(e.target.files)} />
+      {err && <div className="mt-3"><ErrorState message={err.message} code={err.code} /></div>}
     </Card>
   )
 }

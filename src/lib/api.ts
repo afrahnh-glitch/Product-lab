@@ -1,17 +1,10 @@
 /* طبقة الاتصال بالـBackend — منفصلة عن واجهة المستخدم */
 import type { Analysis, Candidate, IdentifyResult, PairResult, Product, Research } from './types'
 
-export class ClientError extends Error {
-  code: string
-  retryable: boolean
-  status: number
-  constructor(code: string, message: string, status = 0, retryable = false) {
-    super(message)
-    this.code = code
-    this.status = status
-    this.retryable = retryable
-  }
-}
+import { ClientError } from './errors'
+import { IN_CLAUDE } from './runtime'
+import { claudeApi } from './claudeApi'
+export { ClientError, errorMessage } from './errors'
 
 async function request<T>(path: string, init?: RequestInit & { timeoutMs?: number }): Promise<T> {
   if (typeof navigator !== 'undefined' && !navigator.onLine)
@@ -50,9 +43,20 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
 const post = <T>(path: string, data: unknown, timeoutMs?: number) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(data), timeoutMs })
 
-export const api = {
-  health: () => request<{ gemini: boolean; tavily: boolean }>('/api/health', { timeoutMs: 10_000 }),
+const webApi = {
+  health: () => request<{ gemini: boolean; tavily: boolean }>('/api/health', { timeoutMs: 10_000 }).then((h) => ({ ...h, mode: 'web' as const })),
   identify: (images: string[], hint?: string) => post<IdentifyResult>('/api/identify', { images, hint }),
+  readInci: async (images: string[], p: Pick<Product, 'brand' | 'name'>): Promise<Research> => {
+    const r = await post<IdentifyResult>('/api/identify', { images, hint: 'صور لقائمة المكونات على ظهر العبوة' })
+    if (!r.inciFromImage?.length) throw new ClientError('NO_INCI_IN_IMAGE', 'لم نتمكن من قراءة قائمة المكونات في الصورة. صوّري الجزء المكتوب فيه Ingredients بوضوح.', 0)
+    const now = new Date().toISOString()
+    return {
+      inci: r.inciFromImage, inciSourceUrl: null, inciVerified: true, versions: [], concentrations: [], directions: null, ph: null, size: null, claims: [],
+      sources: [{ url: '', title: 'صورة قائمة المكونات على العبوة', domain: 'صورتك', kind: 'package', accessedAt: now }],
+      notes: ['قائمة المكونات مقروءة من صورة العبوة نفسها.'], verification: { checked: r.inciFromImage.length, removed: [] }, fetchedAt: now, origin: 'package',
+      verifyLinks: [{ label: 'INCIDecoder', url: `https://incidecoder.com/search?query=${encodeURIComponent(p.brand + ' ' + p.name)}` }],
+    }
+  },
   suggest: (q: string, signal?: AbortSignal) =>
     request<{ candidates: Candidate[]; degraded?: boolean }>(`/api/suggest?q=${encodeURIComponent(q)}`, { signal }),
   describe: (text: string, mode: 'description' | 'name') =>
@@ -88,7 +92,9 @@ export const api = {
     ),
 }
 
-export function errorMessage(e: unknown) {
-  if (e instanceof ClientError) return e.message
-  return 'حدث خطأ غير متوقع.'
+type Api = Pick<typeof webApi, 'identify' | 'readInci' | 'suggest' | 'describe' | 'research' | 'analyze' | 'compat'> & {
+  health: () => Promise<{ gemini: boolean; tavily: boolean; mode: 'web' | 'claude' }>
 }
+
+/** الواجهة الموحدة: داخل Claude تعمل عبر Claude، وعلى الويب عبر الدوال الخلفية */
+export const api: Api = IN_CLAUDE ? (claudeApi as unknown as Api) : webApi

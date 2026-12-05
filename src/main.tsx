@@ -1,6 +1,10 @@
 import { StrictMode, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Route, Routes, Link } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, Route, Routes, Link } from 'react-router-dom'
+import { IN_CLAUDE } from './lib/runtime'
+
+// داخل Claude لا يُسمح بمسارات في الرابط، فالتنقل يبقى داخل الصفحة
+const Router = IN_CLAUDE ? MemoryRouter : BrowserRouter
 import { Toaster } from 'sonner'
 import './index.css'
 import { LabProvider } from './hooks/useLab'
@@ -33,7 +37,7 @@ function NotFound() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <Router>
       <LabProvider>
         <Suspense fallback={<Fallback />}>
           <Routes>
@@ -51,6 +55,6 @@ createRoot(document.getElementById('root')!).render(
         </Suspense>
         <Toaster position="top-center" dir="rtl" />
       </LabProvider>
-    </BrowserRouter>
+    </Router>
   </StrictMode>,
 )

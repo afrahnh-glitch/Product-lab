@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "tsx --tsconfig tsconfig.app.json tests/engine.test.ts && tsx --tsconfig tsconfig.app.json tests/functions.test.ts",
-    "typecheck": "tsc -b && tsc -p netlify/tsconfig.json"
+    "typecheck": "tsc -b && tsc -p netlify/tsconfig.json",
+    "build:claude": "tsc -b && vite build --base ./ --outDir dist-claude"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.0",

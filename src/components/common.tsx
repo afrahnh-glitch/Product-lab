@@ -6,6 +6,7 @@ import { STATUS_META } from '@/engine/compat'
 import { cn, formatDate } from '@/lib/utils'
 import { Badge, Button } from './ui'
 import { useLab } from '@/hooks/useLab'
+import { IN_CLAUDE } from '@/lib/runtime'
 
 /* صورة المنتج: صورة المستخدمة ← صورة رسمية/قاعدة بيانات ← حرف أول أنيق (بدون صور عشوائية) */
 export function ProductImage({ product, className, rounded = 'rounded-2xl' }: { product: Pick<Product, 'photos' | 'imageUrl' | 'brand' | 'name'>; className?: string; rounded?: string }) {
@@ -27,8 +28,25 @@ export function ProductImage({ product, className, rounded = 'rounded-2xl' }: { 
   )
 }
 
+/** داخل Claude تُحجب الصور الخارجية — نعرض بدلها تكويناً طباعياً يشبه ملصق مكونات العبوة */
+function LabelVisual({ alt, className }: { alt: string; className?: string }) {
+  const inci = 'Aqua · Glycerin · Niacinamide · Squalane · Sodium Hyaluronate · Ceramide NP · Panthenol · Tocopherol · Allantoin · Centella Asiatica Extract · Ascorbyl Glucoside · Phenoxyethanol'
+  return (
+    <figure className={cn('relative overflow-hidden bg-gradient-to-br from-rose-dusty via-ivory-100 to-champagne-100', className)} aria-label={alt} role="img">
+      <div className="absolute -left-10 -top-10 h-48 w-48 rounded-full bg-white/40 blur-2xl" />
+      <div className="absolute bottom-0 right-0 h-2/3 w-2/3 rounded-tl-[3rem] bg-white/55 shadow-soft" />
+      <div className="latin absolute inset-x-6 bottom-6 text-start" dir="ltr">
+        <p className="font-display text-[clamp(2rem,9cqw,3.6rem)] italic leading-none text-burgundy">Ingredients</p>
+        <p className="mt-3 max-w-[30ch] text-[11px] uppercase leading-5 tracking-[0.18em] text-burgundy/70">{inci}</p>
+      </div>
+      <span className="latin absolute left-6 top-6 rounded-full border border-burgundy/25 px-3 py-1 text-[10px] uppercase tracking-[0.25em] text-burgundy/70">INCI · verified</span>
+    </figure>
+  )
+}
+
 export function UnsplashImage({ id, alt, credit, creditUrl, className, w = 1200 }: { id: string; alt: string; credit: string; creditUrl: string; className?: string; w?: number }) {
   const [loaded, setLoaded] = useState(false)
+  if (IN_CLAUDE) return <LabelVisual alt={alt} className={cn('[container-type:inline-size]', className)} />
   return (
     <figure className={cn('relative overflow-hidden bg-ivory-200', className)}>
       <img
@@ -65,13 +83,23 @@ const KIND_LABEL: Record<SourceRef['kind'], string> = {
   scientific: 'علمي',
   community: 'مجتمعي',
   other: 'مصدر آخر',
+  package: 'العبوة',
 }
 export function SourceList({ sources }: { sources: SourceRef[] }) {
   if (!sources.length) return <p className="text-sm text-ink-muted">لا توجد مصادر.</p>
   return (
     <ul className="space-y-2">
       {sources.map((s) => (
-        <li key={s.url}>
+        <li key={s.url || s.title}>
+          {!s.url ? (
+            <div className="flex items-start gap-3 rounded-2xl border hairline bg-white p-3">
+              <Badge tone="ok" className="mt-0.5 shrink-0">{KIND_LABEL[s.kind]}</Badge>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-ink">{s.title}</span>
+                <span className="mt-0.5 block text-xs text-ink-muted">{formatDate(s.accessedAt)}</span>
+              </span>
+            </div>
+          ) : (
           <a href={s.url} target="_blank" rel="noreferrer" className="group flex items-start gap-3 rounded-2xl border hairline bg-white p-3 transition hover:border-rose-muted/50">
             <Badge tone={s.kind === 'official' ? 'rose' : s.kind === 'database' ? 'champagne' : 'neutral'} className="mt-0.5 shrink-0">
               {KIND_LABEL[s.kind]}
@@ -84,6 +112,7 @@ export function SourceList({ sources }: { sources: SourceRef[] }) {
             </span>
             <ExternalLink className="mt-1 h-4 w-4 shrink-0 text-ink-muted" />
           </a>
+          )}
         </li>
       ))}
     </ul>
@@ -121,6 +150,13 @@ export function ErrorState({ message, onRetry, code }: { message: string; onRetr
 
 export function ServiceNotice() {
   const { health } = useLab()
+  if (IN_CLAUDE)
+    return health.checked && !health.gemini ? (
+      <div className="flex items-start gap-3 rounded-2xl border border-champagne/30 bg-champagne-50/70 p-3.5 text-[13px] leading-6 text-[#6f5640]">
+        <KeyRound className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>Claude غير متاح في هذا العرض. افتحي الصفحة من داخل Claude لتفعيل التعرف والتحليل.</p>
+      </div>
+    ) : null
   if (!health.checked || (health.gemini && health.tavily)) return null
   const missing = !health.backend ? 'الخدمات الخلفية' : [!health.gemini && 'Gemini', !health.tavily && 'Tavily'].filter(Boolean).join(' و')
   return (
@@ -205,4 +241,25 @@ export const fadeUp = {
   initial: { opacity: 0, y: 14 },
   animate: { opacity: 1, y: 0 },
   transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
+}
+
+/** زر حذف بتأكيد بلمستين — بديل confirm() غير المتاح داخل Claude */
+export function ConfirmButton({ onConfirm, label, confirmLabel = 'اضغطي مرة أخرى للتأكيد', className, icon }: { onConfirm: () => void; label: string; confirmLabel?: string; className?: string; icon?: ReactNode }) {
+  const [armed, setArmed] = useState(false)
+  return (
+    <button
+      onClick={() => {
+        if (armed) onConfirm()
+        else {
+          setArmed(true)
+          setTimeout(() => setArmed(false), 3500)
+        }
+      }}
+      onBlur={() => setArmed(false)}
+      className={cn('flex items-center justify-center gap-2 text-sm transition', armed ? 'font-medium text-sep' : 'text-ink-muted hover:text-sep', className)}
+    >
+      {icon}
+      {armed ? confirmLabel : label}
+    </button>
+  )
 }

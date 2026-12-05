@@ -22,9 +22,10 @@ const SYSTEM = `أنت خبيرة في التعرف على عبوات منتجا
 - اكتبي brand و name بلغتهما الأصلية كما على العبوة (غالباً إنجليزية).
 - imageQuality: "clear" إن كانت الصورة واضحة، "partial" إن كان جزء من النص مقروءاً، "unclear" إن كانت غير واضحة.
 - reason: جملة عربية قصيرة تشرح على ماذا اعتمدتِ.
+- inciFromImage: إن ظهرت قائمة المكونات (Ingredients/INCI) كاملة ومقروءة في إحدى الصور فانسخيها حرفياً عنصراً عنصراً بالترتيب، وإلا null. لا تكملي من معرفتك.
 
 أعيدي JSON فقط بهذا الشكل:
-{"imageQuality":"clear|partial|unclear","extractedText":["..."],"notes":"...","candidates":[{"brand":"","name":"","productType":"","category":"skincare","confidence":0.0,"reason":"","declaredConcentration":null,"size":null,"visibleText":["..."]}]}`
+{"imageQuality":"clear|partial|unclear","extractedText":["..."],"notes":"...","inciFromImage":null,"candidates":[{"brand":"","name":"","productType":"","category":"skincare","confidence":0.0,"reason":"","declaredConcentration":null,"size":null,"visibleText":["..."]}]}`
 
 export default handle(async (req) => {
   const body = await readJson<{ images: string[]; hint?: string }>(req)
@@ -62,6 +63,7 @@ export default handle(async (req) => {
     imageQuality: quality,
     notes: data.notes ? String(data.notes) : undefined,
     extractedText: Array.isArray(data.extractedText) ? data.extractedText.slice(0, 30).map(String) : [],
+    inciFromImage: Array.isArray(data.inciFromImage) && data.inciFromImage.length >= 5 ? data.inciFromImage.map((x) => String(x).trim()).filter(Boolean) : null,
   }
   return result
 })

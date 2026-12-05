@@ -10,10 +10,10 @@ export interface ReliabilityBreakdown {
 export function productReliability(p: Product): ReliabilityBreakdown {
   const r = p.research
   const items = [
-    { label: 'مصدر رسمي من العلامة التجارية', ok: !!r?.sources.some((s) => s.kind === 'official'), weight: 30 },
+    { label: 'مصدر رسمي أو العبوة نفسها', ok: !!r?.sources.some((s) => s.kind === 'official' || s.kind === 'package'), weight: 30 },
     { label: 'قائمة مكونات كاملة (INCI)', ok: !!r?.inci?.length, weight: 25 },
-    { label: 'تم التحقق من المكونات مقابل نص المصدر', ok: !!r?.inciVerified, weight: 15 },
-    { label: 'أكثر من مصدر مستقل', ok: (r ? new Set(r.sources.map((s) => s.domain)).size : 0) >= 2, weight: 10 },
+    { label: r?.origin === 'package' ? 'المكونات مقروءة من العبوة' : 'تم التحقق من المكونات مقابل نص المصدر', ok: !!r?.inciVerified, weight: 15 },
+    { label: 'أكثر من مصدر مستقل', ok: r?.origin === 'package' || (r ? new Set(r.sources.map((s) => s.domain)).size : 0) >= 2, weight: 10 },
     { label: 'تعليمات الاستخدام معلنة', ok: !!r?.directions, weight: 10 },
     { label: 'تركيز المادة الفعالة معلن', ok: !!(r?.concentrations.length || p.declaredConcentration), weight: 10 },
   ]
