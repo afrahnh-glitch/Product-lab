@@ -1,5 +1,5 @@
 /* طبقة الاتصال بالـBackend — منفصلة عن واجهة المستخدم */
-import type { Analysis, Candidate, IdentifyResult, PairResult, Product, Research } from './types'
+import type { Analysis, Candidate, Experiences, IdentifyResult, PairResult, Product, Research } from './types'
 
 import { ClientError } from './errors'
 import { IN_CLAUDE } from './runtime'
@@ -61,8 +61,9 @@ const webApi = {
     request<{ candidates: Candidate[]; degraded?: boolean }>(`/api/suggest?q=${encodeURIComponent(q)}`, { signal }),
   describe: (text: string, mode: 'description' | 'name') =>
     post<{ candidates: Candidate[]; note?: string }>('/api/describe', { text, mode }),
-  research: (p: Pick<Product, 'brand' | 'name' | 'productType' | 'declaredConcentration'>) =>
-    post<Research>('/api/research', p, 70_000),
+  research: (p: Pick<Product, 'brand' | 'name' | 'productType' | 'declaredConcentration'>, fresh = false) =>
+    post<Research>('/api/research', { brand: p.brand, name: p.name, productType: p.productType, declaredConcentration: p.declaredConcentration, fresh }, 70_000),
+  experiences: (p: Pick<Product, 'brand' | 'name'>, fresh = false) => post<Experiences>('/api/experiences', { brand: p.brand, name: p.name, fresh }, 40_000),
   analyze: (p: Product) =>
     post<Analysis>('/api/analyze', {
       brand: p.brand,
@@ -93,6 +94,7 @@ const webApi = {
 }
 
 type Api = Pick<typeof webApi, 'identify' | 'readInci' | 'suggest' | 'describe' | 'research' | 'analyze' | 'compat'> & {
+  experiences?: typeof webApi.experiences
   health: () => Promise<{ gemini: boolean; tavily: boolean; mode: 'web' | 'claude' }>
 }
 

@@ -11,6 +11,7 @@ import { geminiJson, hasGemini } from '../lib/gemini'
 import { INGREDIENT_DBS, PHARMACIES, RETAILERS, SCIENTIFIC, tavilyExtract, tavilySearch, type TavilyResult } from '../lib/tavily'
 import { cleanIngredient, jaccard, looksOfficial, valueInSource, verifyList } from '../lib/verify'
 import { focusText, headingMatch, parseInciBlocks } from '../lib/inci'
+import { cacheKey, readCache, writeCache } from '../lib/cache'
 import type { Research, SourceKind, SourceRef } from '../../src/lib/types'
 
 const BUDGET_MS = 25_000 // حد Netlify الفعلي ~30 ثانية
@@ -20,6 +21,7 @@ interface Body {
   name: string
   productType?: string
   declaredConcentration?: string | null
+  fresh?: boolean
 }
 
 interface Extracted {
@@ -75,6 +77,13 @@ export default handle(async (req) => {
   const name = (body.name ?? '').trim()
   if (!name) throw new ApiError(400, 'NO_NAME', 'اسم المنتج مطلوب.')
   const full = `${brand} ${name}`.trim()
+
+  // نتيجة محفوظة من بحث سابق (أي مستخدمة) — فورية
+  const key = cacheKey(brand, name)
+  if (!body.fresh) {
+    const hit = await readCache<Research>('research', key, 30)
+    if (hit?.inci?.length) return { ...hit, fromCache: true }
+  }
 
   // 1) بحثان متوازيان مع محتوى الصفحات
   const [pharm, general, dbs] = await Promise.allSettled([
@@ -251,6 +260,7 @@ ${docs.map((d) => `=== المصدر [${d.id}] — ${d.domain} — ${d.title}\nUR
     imageSourceUrl,
     fetchedAt: now,
   }
+  if (research.inci?.length) await writeCache('research', key, research)
   console.log('[research]', full, { ms: Date.now() - t0, docs: docs.length, matching: matching.length, inci: research.inci?.length ?? 0, ai: !!data })
   return research
 })

@@ -32,15 +32,39 @@ export default function ProductDetail() {
   const [error, setError] = useState<{ step: 'research' | 'analyze'; err: ClientError } | null>(null)
   const [savedReport, setSavedReport] = useState<string | null>(null)
   const started = useRef(false)
+  const [exp, setExp] = useState<{ loading: boolean; error: ClientError | null }>({ loading: false, error: null })
+  const expTried = useRef<string | null>(null)
+  const loadExperiences = useCallback(
+    async (p: Product, fresh = false) => {
+      if (!api.experiences) return
+      setExp({ loading: true, error: null })
+      try {
+        const experiences = await api.experiences(p, fresh)
+        await saveProduct({ ...p, experiences })
+        setExp({ loading: false, error: null })
+      } catch (e) {
+        setExp({ loading: false, error: e as ClientError })
+      }
+    },
+    [saveProduct],
+  )
+  // بعد اكتمال التحليل نجلب تجارب المستخدمين تلقائياً (مرة واحدة لكل منتج)
+  useEffect(() => {
+    if (!product || product.isDemo || !api.experiences || product.experiences) return
+    if (stage === 'research' || stage === 'analyze' || !product.research) return
+    if (expTried.current === product.id) return
+    expTried.current = product.id
+    loadExperiences(product)
+  }, [product, stage, loadExperiences])
 
   const run = useCallback(
-    async (p: Product, from: 'research' | 'analyze' = 'research') => {
+    async (p: Product, from: 'research' | 'analyze' = 'research', fresh = false) => {
       setError(null)
-      let cur = p
+      let cur = fresh ? { ...p, experiences: undefined } : p
       try {
         if (from === 'research') {
           setStage('research')
-          const research = await api.research({ brand: p.brand, name: p.name, productType: p.productType, declaredConcentration: p.declaredConcentration })
+          const research = await api.research(p, fresh)
           cur = { ...cur, research, imageUrl: cur.imageUrl || research.imageUrl || null, imageSource: cur.imageSource || (research.imageSourceUrl ? new URL(research.imageSourceUrl).hostname : null) }
           await saveProduct(cur)
         }
@@ -182,7 +206,7 @@ export default function ProductDetail() {
               </Button>
             )}
             {!product.isDemo && !running && (
-              <Button variant="ghost" onClick={() => run(product)} disabled={!health.tavily && health.checked}>
+              <Button variant="ghost" onClick={() => run(product, 'research', true)} disabled={!health.tavily && health.checked}>
                 <RefreshCw /> {r ? 'تحديث البيانات' : 'بدء التحليل'}
               </Button>
             )}
@@ -326,6 +350,15 @@ export default function ProductDetail() {
               </div>
             )}
 
+            {api.experiences && !product.isDemo && (
+              <ExperiencesCard
+                data={product.experiences}
+                loading={exp.loading}
+                error={exp.error}
+                onRetry={() => loadExperiences(product, !!product.experiences)}
+              />
+            )}
+
             {base && (
               <Card>
                 <CardHeader><CardTitle className="flex items-center gap-2"><Layers className="h-5 w-5 text-rose-muted" /> قاعدة التركيبة (تقديرية)</CardTitle></CardHeader>
@@ -370,6 +403,7 @@ export default function ProductDetail() {
             <Card className="p-5">
               <p className="mb-3 text-sm font-semibold">المصادر المستخدمة</p>
               <SourceList sources={r.sources} />
+              {r.fromCache && <p className="mt-3 text-[11px] text-ok">نتيجة محفوظة من بحث سابق — ظهرت فوراً. «تحديث البيانات» يعيد البحث.</p>}
               <p className="mt-3 text-[11px] text-ink-muted">آخر تحديث: {formatDate(r.fetchedAt)}{a?.model && <> · التحليل بواسطة <span className="latin">{a.model}</span></>}</p>
             </Card>
             {r.claims.length > 0 && (
@@ -699,6 +733,75 @@ function PharmacyCard({ product, onDone }: { product: Product; onDone: (r: NonNu
           <Button className="w-full" disabled={text.trim().length < 20} onClick={save}><Check /> اعتماد القائمة وتحليل المنتج</Button>
         </div>
       )}
+    </Card>
+  )
+}
+
+const TONE = {
+  positive: { label: 'إيجابي', cls: 'bg-ok-bg text-ok', dot: 'bg-ok' },
+  negative: { label: 'سلبي', cls: 'bg-sep-bg text-sep', dot: 'bg-sep' },
+  mixed: { label: 'متباين', cls: 'bg-warn-bg text-warn', dot: 'bg-warn' },
+} as const
+
+/** تجارب المستخدمين — آراء شخصية منشورة، كل نقطة مربوطة بمصادرها */
+function ExperiencesCard({ data, loading, error, onRetry }: { data?: Product['experiences']; loading: boolean; error: ClientError | null; onRetry: () => void }) {
+  const counts = data ? (['positive', 'mixed', 'negative'] as const).map((t) => [t, data.themes.filter((x) => x.tone === t).length] as const) : []
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-rose-muted" /> تجارب المستخدمين</CardTitle>
+          {data?.basedOn ? <Badge tone="outline">من {data.basedOn} مصادر</Badge> : null}
+        </div>
+        <p className="text-xs leading-5 text-ink-muted">ملخص لما يتكرر في Reddit والمراجعات المنشورة. آراء شخصية وليست دليلاً علمياً، وقد تختلف تجربتك.</p>
+      </CardHeader>
+      <CardContent>
+        {loading && !data ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm text-ink-soft"><Loader2 className="h-4 w-4 animate-spin text-rose-muted" /> نقرأ التجارب المنشورة…</div>
+            <Skeleton className="h-14" />
+            <Skeleton className="h-14" />
+          </div>
+        ) : error && !data ? (
+          <ErrorState message={error.message} code={error.code} onRetry={onRetry} />
+        ) : !data ? null : data.themes.length === 0 ? (
+          <p className="text-sm text-ink-muted">{data.caveats[0] ?? 'لم نجد تجارب منشورة كافية عن هذا المنتج.'}</p>
+        ) : (
+          <>
+            {data.summary && <p className="text-[15px] leading-8 text-ink">{data.summary}</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              {counts.filter(([, n]) => n).map(([t, n]) => (
+                <span key={t} className={cn('rounded-full px-3 py-1 text-xs font-medium', TONE[t].cls)}>{TONE[t].label} · {n}</span>
+              ))}
+            </div>
+            <ul className="mt-4 space-y-3">
+              {data.themes.map((t, i) => (
+                <li key={i} className="rounded-2xl bg-ivory-50 p-3.5">
+                  <div className="flex items-start gap-2.5">
+                    <span className={cn('mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full', TONE[t.tone].dot)} />
+                    <p className="flex-1 text-[14px] leading-7 text-ink">{t.text}</p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 ps-4">
+                    {t.skinTypes.map((s) => <Badge key={s} tone="neutral">{s}</Badge>)}
+                    <span className="text-[11px] text-ink-muted">ذُكر في {t.sourceIds.length} {t.sourceIds.length === 1 ? 'مصدر' : 'مصادر'}:</span>
+                    {t.sourceIds.map((id) => {
+                      const src = data.sources.find((s) => s.id === id)
+                      return src ? (
+                        <a key={id} href={src.url} target="_blank" rel="noreferrer" className="latin rounded-full border hairline bg-white px-2 py-0.5 text-[10.5px] text-burgundy">{src.domain.replace(/^(www|old)\./, '')}</a>
+                      ) : null
+                    })}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {data.caveats.length > 0 && <ul className="mt-4 space-y-1 text-[12px] leading-5 text-ink-muted">{data.caveats.map((c, i) => <li key={i}>• {c}</li>)}</ul>}
+            <div className="mt-3 flex items-center justify-between text-[11px] text-ink-muted">
+              <span>{data.fromCache ? 'نتيجة محفوظة' : 'محدّثة'} · {formatDate(data.fetchedAt)}</span>
+              <button onClick={onRetry} disabled={loading} className="flex items-center gap-1 text-burgundy">{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} تحديث</button>
+            </div>
+          </>
+        )}
+      </CardContent>
     </Card>
   )
 }

@@ -65,7 +65,26 @@ export interface Research {
   /** مصدر قائمة المكونات: بحث ويب موثّق، أو معرفة Claude العامة، أو صورة العبوة نفسها */
   origin?: 'web' | 'knowledge' | 'package' | 'pharmacy'
   knowledgeConfidence?: 'high' | 'medium' | 'low'
+  fromCache?: boolean
   verifyLinks?: { label: string; url: string }[]
+}
+
+export interface ExperienceTheme {
+  text: string
+  tone: 'positive' | 'negative' | 'mixed'
+  skinTypes: string[]
+  sourceIds: number[]
+}
+
+/** ملخص تجارب المستخدمين المنشورة — آراء شخصية وليست دليلاً علمياً */
+export interface Experiences {
+  summary: string
+  themes: ExperienceTheme[]
+  sources: { id: number; url: string; title: string; domain: string }[]
+  basedOn: number
+  caveats: string[]
+  fetchedAt: string
+  fromCache?: boolean
 }
 
 export type Evidence = 'published' | 'inference'
@@ -100,6 +119,7 @@ export interface Product {
   identity: { method: Candidate['origin'] | 'manual'; confidence: number; confirmedAt: string }
   research?: Research
   analysis?: Analysis
+  experiences?: Experiences
   saved: boolean
   isDemo?: boolean
 }

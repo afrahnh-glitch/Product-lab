@@ -100,3 +100,19 @@ assert.equal(fb.body.inci.length, 24)
 assert.equal(fb.body.sources[0].kind, 'official')
 assert.ok(fb.body.notes.some((n: string) => n.includes('الاستخراج المباشر')))
 console.log('✓ research falls back to parser when Gemini fails')
+
+// ---- experiences: themes must cite real sources ----
+process.env.GEMINI_API_KEY = 'test'
+const REDDIT = 'https://www.reddit.com/r/SkincareAddiction/comments/abc/cerave_moisturizing_cream_review/'
+globalThis.fetch = (async (url: string | URL) => {
+  const u = String(url)
+  const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  if (u.includes('api.tavily.com/search')) return ok({ results: [{ title: 'CeraVe Moisturizing Cream review', url: REDDIT, content: 'x', raw_content: 'CeraVe Moisturizing Cream review: great for my dry skin, a bit heavy for oily skin' }] })
+  if (u.includes('generativelanguage')) return ok({ candidates: [{ content: { parts: [{ text: JSON.stringify({ summary: 's', themes: [{ text: 'مرطب جيد للبشرة الجافة', tone: 'positive', skinTypes: ['جافة'], sourceIds: [1] }, { text: 'رأي بلا مصدر', tone: 'negative', skinTypes: [], sourceIds: [99] }], caveats: [] }) }] } }] })
+  throw new Error('unexpected ' + u)
+}) as typeof fetch
+const ex = await call('experiences', { brand: 'CeraVe', name: 'Moisturizing Cream' })
+assert.equal(ex.status, 200, JSON.stringify(ex.body))
+assert.equal(ex.body.themes.length, 1, 'theme without a real source dropped')
+assert.equal(ex.body.sources[0].url, REDDIT)
+console.log('✓ experiences keep only themes backed by real sources')
