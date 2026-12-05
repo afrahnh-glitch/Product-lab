@@ -38,8 +38,9 @@ export default handle(async (req) => {
 
   const block = results
     .map((r, i) => {
-      const imgs = (r.images ?? [])
-        .map((im) => (typeof im === 'string' ? im : im.url))
+      const imgs = (Array.isArray(r.images) ? r.images : [])
+        .map((im) => (typeof im === 'string' ? im : im?.url))
+        .filter(Boolean)
         .slice(0, 5)
       return `[${i + 1}] ${r.title}\nURL: ${r.url}\n${clip(r.content, 700)}\nصور الصفحة: ${imgs.join(' | ') || 'لا يوجد'}`
     })
@@ -53,7 +54,7 @@ export default handle(async (req) => {
   for (const c of data.candidates ?? []) {
     const src = results[(Number(c.sourceId) || 0) - 1]
     if (!src || !(c.name || c.brand)) continue
-    const pageImages = new Set((src.images ?? []).map((im) => (typeof im === 'string' ? im : im.url)))
+    const pageImages = new Set((Array.isArray(src.images) ? src.images : []).map((im) => (typeof im === 'string' ? im : im?.url)))
     const img = c.imageUrl && pageImages.has(c.imageUrl) ? c.imageUrl : null
     candidates.push({
       brand: String(c.brand ?? '').trim(),

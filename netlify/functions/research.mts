@@ -57,7 +57,9 @@ function kindOf(domain: string, official: boolean): SourceKind {
   return 'other'
 }
 const RANK: Record<SourceKind, number> = { official: 0, database: 1, retailer: 2, scientific: 3, other: 4, community: 5 }
-const imgUrl = (im: string | { url: string }) => (typeof im === 'string' ? im : im.url)
+const imgUrl = (im: string | { url: string }) => (typeof im === 'string' ? im : im?.url)
+/** Tavily قد يعيد الصور مصفوفة أو كائناً أو لا شيء — نطبعها دائماً إلى مصفوفة روابط */
+const imgList = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => imgUrl(x as string)).filter((x): x is string => typeof x === 'string') : [])
 
 export default handle(async (req) => {
   const t0 = Date.now()
@@ -99,7 +101,7 @@ export default handle(async (req) => {
         const x = ranked.find((y) => y.r.url === e.url)
         if (x && e.raw_content) {
           x.text = e.raw_content
-          x.r.images = [...(x.r.images ?? []), ...(e.images ?? [])]
+          x.r.images = [...imgList(x.r.images), ...imgList(e.images)]
         }
       }
     } catch {
@@ -117,7 +119,7 @@ export default handle(async (req) => {
     text: x.text,
     focus: focusText(x.text),
     parsed: parseInciBlocks(x.text),
-    images: (x.r.images ?? []).map(imgUrl).slice(0, 6),
+    images: imgList(x.r.images).slice(0, 6),
   }))
   ranked = []
 
