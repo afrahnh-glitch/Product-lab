@@ -74,15 +74,15 @@ export function AppShell() {
 
       {/* شريط تنقل سفلي للجوال */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 border-t hairline bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+        className="fixed inset-x-3 z-40 rounded-[28px] border hairline bg-white/95 shadow-lift backdrop-blur-xl md:hidden" style={{ bottom: 'calc(env(safe-area-inset-bottom) + var(--nav-offset))' }}
         aria-label="التنقل السفلي"
       >
-        <div className="grid h-[68px] grid-cols-5 items-center px-2">
+        <div className="grid h-[64px] grid-cols-5 items-center px-1">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end} className="flex flex-col items-center justify-center gap-1">
               {({ isActive }) =>
                 n.primary ? (
-                  <span className="-mt-7 grid h-14 w-14 place-items-center rounded-full bg-burgundy text-ivory-50 shadow-lift ring-4 ring-ivory-50">
+                  <span className="grid h-12 w-12 place-items-center rounded-full bg-burgundy text-ivory-50 shadow-soft">
                     <n.icon className="h-6 w-6" />
                   </span>
                 ) : (
