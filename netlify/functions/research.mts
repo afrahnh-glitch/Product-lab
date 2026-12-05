@@ -66,7 +66,11 @@ const imgList = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => imgUr
 export default handle(async (req) => {
   const t0 = Date.now()
   const left = () => BUDGET_MS - (Date.now() - t0)
-  const body = await readJson<Body>(req)
+  // GET ?brand=&name= للفحص السريع من المتصفح، وPOST من التطبيق
+  const body: Body =
+    req.method === 'GET'
+      ? { brand: new URL(req.url).searchParams.get('brand') ?? '', name: new URL(req.url).searchParams.get('name') ?? '' }
+      : await readJson<Body>(req)
   const brand = (body.brand ?? '').trim()
   const name = (body.name ?? '').trim()
   if (!name) throw new ApiError(400, 'NO_NAME', 'اسم المنتج مطلوب.')
@@ -267,4 +271,4 @@ function emptyResearch(notes: string[]): Research {
   }
 }
 
-export const config: Config = { path: '/api/research', method: ['POST'] }
+export const config: Config = { path: '/api/research', method: ['POST', 'GET'] }
