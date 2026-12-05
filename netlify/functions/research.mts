@@ -232,7 +232,7 @@ ${docs.map((d) => `=== المصدر [${d.id}] — ${d.domain} — ${d.title}\nUR
 
   const sources: SourceRef[] = matching.map((d) => ({ url: d.url, title: d.title, domain: d.domain, kind: d.kind, accessedAt: now }))
   if (!matching.length) notes.push('الصفحات التي وصلنا إليها لم تكن عن هذا المنتج تحديداً. جرّبي كتابة الاسم كما هو على العبوة.')
-  else if (!sources.some((s) => s.kind === 'official')) notes.push('لم نصل إلى صفحة رسمية من العلامة التجارية لهذا المنتج؛ الاعتماد على مصادر ثانوية.')
+  else if (!sources.some((s) => s.kind === 'official' || s.kind === 'pharmacy')) notes.push('لم نصل إلى صفحة رسمية من العلامة التجارية لهذا المنتج؛ الاعتماد على مصادر ثانوية.')
 
   const research: Research = {
     inci: primary?.inci ?? null,

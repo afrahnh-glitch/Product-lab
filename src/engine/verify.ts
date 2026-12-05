@@ -30,7 +30,7 @@ export function verifyList(list: string[], sourceText: string) {
 
 export function cleanIngredient(s: string) {
   return String(s)
-    .replace(/^[\s•\-–*]+/, '')
+    .replace(/^[^\p{L}\p{N}(]+/u, '')
     .replace(/[.;]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()

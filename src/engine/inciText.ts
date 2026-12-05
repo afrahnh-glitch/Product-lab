@@ -18,7 +18,7 @@ function splitList(seg: string): string[] {
       x
         .replace(/\s+/g, ' ')
         .trim()
-        .replace(/^[\-*•#>]+\s*/, '')
+        .replace(/^[^\p{L}\p{N}(]+/u, '')
         .replace(/[.;:]+$/, '')
         .trim(),
     )
